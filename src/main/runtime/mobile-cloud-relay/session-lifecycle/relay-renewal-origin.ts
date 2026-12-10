@@ -1,8 +1,4 @@
-import {
-  isPackagedOrcaBuild,
-  type OrcaCloudAuthConfig
-} from '../../../orca-profiles/cloud-auth/profile-cloud-auth-config'
-import { resolveLockedRelayConfig } from '../authentication/locked-relay-config'
+import type { OrcaCloudAuthConfig } from '../../../orca-profiles/cloud-auth/profile-cloud-auth-config'
 import { OrcaCloudRequestError } from '../../../orca-profiles/cloud-auth/profile-cloud-client'
 import {
   exchangeRelayAuthorization,
@@ -85,33 +81,4 @@ export async function renewRelayAuthorization(
     fetch: options.fetch
   })
   return { kind: 'renewed', authorization }
-}
-
-export function isLockedRelayBrokerOptions(
-  options: Pick<RelaySessionBrokerOptions, 'accessToken' | 'identity'>
-): boolean {
-  const locked = resolveLockedRelayConfig(process.env, !isPackagedOrcaBuild())
-  return (
-    locked !== null &&
-    options.accessToken === locked.sessionToken &&
-    options.identity.userId === locked.sessionToken
-  )
-}
-
-export function resolveInitialRelayAuthorization(
-  options: Pick<
-    RelaySessionBrokerOptions,
-    'authConfig' | 'accessToken' | 'identity' | 'keypair' | 'fetch'
-  >,
-  accessToken: string
-): Promise<RelayAuthorization> {
-  if (isLockedRelayBrokerOptions(options)) {
-    return Promise.resolve({ relayToken: accessToken, expiresAt: Number.MAX_SAFE_INTEGER })
-  }
-  return exchangeRelayAuthorization({
-    endpoint: options.authConfig.relayTokenEndpoint,
-    accessToken,
-    keypair: options.keypair,
-    fetch: options.fetch
-  })
 }

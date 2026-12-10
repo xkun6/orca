@@ -272,11 +272,13 @@ jobs:
             node -e "const s = require('node:fs').readFileSync('src/shared/updater/release-channel.ts','utf8'); if (!s.includes(\"'\" + process.env.GITHUB_REPOSITORY + \"'\")) { console.error('MAIN_RELEASE_REPO does not match ' + process.env.GITHUB_REPOSITORY); process.exit(1) }"
             echo "=== Run typecheck ==="
             pnpm run typecheck
-            echo "=== Run updater unit tests ==="
+            echo "=== Run fork invariant unit tests ==="
             pnpm exec vitest run --config config/vitest.config.ts \
               src/shared/updater/release-channel.test.ts \
               src/main/updater/releases/updater-release-feed-fetch.test.ts \
-              src/main/updater/releases/updater-daemon-protocol-guard.test.ts
+              src/main/updater/releases/updater-daemon-protocol-guard.test.ts \
+              src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.test.ts \
+              src/main/claude/reclaude/reclaude-claude-compat.test.ts
           } > "$RUNNER_TEMP/verify-failure.log" 2>&1
           status=$?
           set -e
@@ -359,7 +361,7 @@ jobs:
              - \`git ls-files -u\` (must be empty)
              - \`git diff --check\`
              - \`pnpm run typecheck\`
-             - \`pnpm exec vitest run --config config/vitest.config.ts src/shared/updater/release-channel.test.ts src/main/updater/releases/updater-release-feed-fetch.test.ts src/main/updater/releases/updater-daemon-protocol-guard.test.ts\`
+             - \`pnpm exec vitest run --config config/vitest.config.ts src/shared/updater/release-channel.test.ts src/main/updater/releases/updater-release-feed-fetch.test.ts src/main/updater/releases/updater-daemon-protocol-guard.test.ts src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.test.ts src/main/claude/reclaude/reclaude-claude-compat.test.ts\`
           6. Do NOT run \`git commit\`, \`git push\`, or \`git tag\`. The CI workflow will verify and commit after you finish.
           7. End with a concise Markdown summary of every conflict resolved and fix applied.
 
@@ -434,11 +436,13 @@ jobs:
             echo "=== Run typecheck ==="
             pnpm run typecheck
 
-            echo "=== Run updater unit tests ==="
+            echo "=== Run fork invariant unit tests ==="
             pnpm exec vitest run --config config/vitest.config.ts \
               src/shared/updater/release-channel.test.ts \
               src/main/updater/releases/updater-release-feed-fetch.test.ts \
-              src/main/updater/releases/updater-daemon-protocol-guard.test.ts
+              src/main/updater/releases/updater-daemon-protocol-guard.test.ts \
+              src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.test.ts \
+              src/main/claude/reclaude/reclaude-claude-compat.test.ts
           } > "$RUNNER_TEMP/final-verify.log" 2>&1
           status=$?
           set -e

@@ -21,10 +21,9 @@ import { RelayRegionRefresh } from '../region-selection/relay-region-refresh'
 import { relayRenewalDelayMs } from './relay-renewal-jitter'
 import {
   isLockedRelayBrokerOptions,
-  RelayRenewalOrigin,
-  renewRelayAuthorization,
   resolveInitialRelayAuthorization
-} from './relay-renewal-origin'
+} from './locked-relay-authorization'
+import { RelayRenewalOrigin, renewRelayAuthorization } from './relay-renewal-origin'
 import { RelayWallClockTimer } from './relay-wall-clock-timer'
 
 export class RelaySessionBroker {
