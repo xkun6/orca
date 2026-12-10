@@ -10,7 +10,6 @@ import type { RelayHostCloseReason } from '../../../../shared/remote-runtime/rel
 import type { DeviceCredentialInstallAuthorization } from '../control-channel/relay-control-requests'
 import {
   deriveRelayHostId,
-  exchangeRelayAuthorization,
   requestRelayAssignment,
   type RelayAuthorization,
   type RelayAssignment
@@ -20,7 +19,12 @@ import type { RelayControlRecovery } from '../authentication/relay-coordinated-b
 import { RelayOriginPool } from '../origin-lifecycle/relay-origin-pool'
 import { RelayRegionRefresh } from '../region-selection/relay-region-refresh'
 import { relayRenewalDelayMs } from './relay-renewal-jitter'
-import { RelayRenewalOrigin, renewRelayAuthorization } from './relay-renewal-origin'
+import {
+  isLockedRelayBrokerOptions,
+  RelayRenewalOrigin,
+  renewRelayAuthorization,
+  resolveInitialRelayAuthorization
+} from './relay-renewal-origin'
 import { RelayWallClockTimer } from './relay-wall-clock-timer'
 
 export class RelaySessionBroker {
@@ -216,12 +220,7 @@ export class RelaySessionBroker {
   private async open(accessToken: string): Promise<void> {
     this.publishStatus('connecting')
     const [authorization, preferredRegion] = await Promise.all([
-      exchangeRelayAuthorization({
-        endpoint: this.options.authConfig.relayTokenEndpoint,
-        accessToken,
-        keypair: this.options.keypair,
-        fetch: this.options.fetch
-      }),
+      resolveInitialRelayAuthorization(this.options, accessToken),
       this.options.resolvePreferredRegion?.().catch(() => undefined) ?? Promise.resolve(undefined)
     ])
     this.assertCurrent()
@@ -256,7 +255,7 @@ export class RelaySessionBroker {
 
   private scheduleRefresh(): void {
     const authorization = this.authorization
-    if (!authorization || this.closed) {
+    if (!authorization || this.closed || isLockedRelayBrokerOptions(this.options)) {
       return
     }
     const now = (this.options.now ?? Date.now)()

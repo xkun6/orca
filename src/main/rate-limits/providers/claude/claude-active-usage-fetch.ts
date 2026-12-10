@@ -24,6 +24,7 @@ import { withUsageReadingAccount } from '../usage-reading-account'
 import { resolveLoginShellEnvironment } from '../../../startup/shell-environment/login-shell-environment'
 import { findCopiedSystemDefaultMismatch } from './claude-copied-system-default'
 import { claudeUsesNonSubscriptionAuth } from './claude-non-subscription-auth'
+import { getClaudeProfileRouter } from '../../../claude-accounts/profiles/routing/claude-profile-installed-router'
 
 /** Usage observes the account; only a user-started Claude process may refresh its login. */
 export async function fetchActiveClaudeRateLimits(
@@ -50,12 +51,32 @@ async function readActiveClaudeRateLimits(
   if (options?.signal?.aborted) {
     return abortedClaudeRateLimitResult()
   }
+  let authPreparation = options?.authPreparation
+  if (
+    (!authPreparation || authPreparation.provenance === 'system') &&
+    authPreparation?.runtime !== 'wsl'
+  ) {
+    const router = getClaudeProfileRouter()
+    if (router) {
+      const refreshedHome = await router.resolveSystemDefaultHomeAsync()
+      if (authPreparation && refreshedHome !== authPreparation.configDir) {
+        authPreparation = { ...authPreparation, configDir: refreshedHome }
+      } else if (!authPreparation) {
+        authPreparation = {
+          configDir: refreshedHome,
+          envPatch: {},
+          provenance: 'system',
+          readingAccount: { accountId: null, runtime: 'host', wslDistro: null }
+        }
+      }
+    }
+  }
   const credentials = await readClaudeOAuthCredentials(
-    resolveClaudeOAuthCredentialReadOptions(options?.authPreparation)
+    resolveClaudeOAuthCredentialReadOptions(authPreparation)
   )
   const metadata = {
     credentialSource: credentials.source,
-    authProvenance: options?.authPreparation?.provenance ?? 'system'
+    authProvenance: authPreparation?.provenance ?? 'system'
   }
   // System Default without login may be an API-key/non-Claude user, not a signed-out account.
   if (
@@ -77,7 +98,7 @@ async function readActiveClaudeRateLimits(
           attemptedSources: []
         })
       }
-      if (await claudeUsesNonSubscriptionAuth(options?.authPreparation?.configDir)) {
+      if (await claudeUsesNonSubscriptionAuth(authPreparation?.configDir)) {
         return makeClaudeUsageResult('error', CLAUDE_NON_SUBSCRIPTION_USAGE_MESSAGE, {
           ...metadata,
           failureKind: 'usage-unavailable',
@@ -123,10 +144,10 @@ async function readActiveClaudeRateLimits(
   }
   // An idle login's lapsed token stays rejected; re-sending it each pass draws an hour-long 429.
   const hold =
-    options?.rejectedTokensByHome && options.authPreparation
+    options?.rejectedTokensByHome && authPreparation
       ? {
           byHome: options.rejectedTokensByHome,
-          home: options.authPreparation.configDir,
+          home: authPreparation.configDir,
           fingerprint: createHash('sha256').update(credentials.token).digest('hex')
         }
       : null
@@ -140,7 +161,6 @@ async function readActiveClaudeRateLimits(
     return usageErrorResult(rejection.error, credentials, metadata)
   }
   try {
-    const authPreparation = options?.authPreparation
     // A WSL guest's proxy address may not resolve from the Windows host.
     const proxyAccount =
       authPreparation && authPreparation.runtime !== 'wsl'

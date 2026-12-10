@@ -34,6 +34,7 @@ import {
   withoutWindowsDriveMountDirs
 } from '../../wsl/filesystem/wsl-guest-windows-drive-path'
 import { managedAgentCommandFor } from '../../managed-agent-cli/managed-agent-cli-registry'
+import { rewriteReclaudeClaudePrefixArgs } from '../../claude/reclaude/reclaude-claude-compat'
 
 export type StructuredAgentResolutionOperation = {
   deadline?: number
@@ -159,8 +160,13 @@ function finalizeOverride(
       : refusal
   }
   const { program, ...resolved } = invocation
+  const prefixArgs =
+    agent === 'claude'
+      ? rewriteReclaudeClaudePrefixArgs(program, resolved.prefixArgs)
+      : resolved.prefixArgs
   return {
     ...resolved,
+    prefixArgs,
     configuredProgram: (platform === 'win32' ? win32 : posix).basename(program)
   }
 }

@@ -349,6 +349,9 @@ jobs:
              - \`src/shared/updater/release-channel.ts\` MUST keep \`MAIN_RELEASE_REPO = '${GITHUB_REPOSITORY}'\`.
              - \`config/dev-app-update.yml\` and \`config/electron-builder.config.cjs\` MUST keep publishing to this fork (\`${GITHUB_REPOSITORY}\`) and keep unsigned Windows auto-update support (\`verifyUpdateCodeSignature: false\`, no SignPath \`publisherName\`).
              - \`mobile/src/app-update/github-release-update-source.ts\` MUST keep reading \`MAIN_RELEASE_REPO\`.
+             - Fork default locked relay (\`src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.ts\`: \`https://orca.mcplugin.top\` and \`6a45b49c-98e7-4f4a-9daf-ec309ab53cd6\`, env-overridable) MUST remain intact.
+             - Fork telemetry-off defaults (\`electron.vite.config.ts\` and \`loaded-cohort-migrations.ts\`) MUST remain intact.
+             - Reclaude (\`rec\` / \`reclaude\`) Claude compatibility and OAuth quota proxy CA support (\`src/main/claude/reclaude/reclaude-claude-compat.ts\`, \`claude-extra-ca-fetch.ts\`) MUST remain intact.
              - \`.github/workflows/fork-upstream-sync.yml\` and \`.github/workflows/fork-release.yml\` MUST remain intact.
              - \`package.json\` version MUST equal \`${UPSTREAM_VERSION}\`.
           4. If \`package.json\` changed or \`pnpm-lock.yaml\` needs updating, run \`pnpm install --no-frozen-lockfile\`.

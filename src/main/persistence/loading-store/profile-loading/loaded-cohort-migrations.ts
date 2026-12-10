@@ -307,13 +307,11 @@ export class LoadedCohortMigrationOperations {
         telemetry: {
           ...existing,
           existedBeforeTelemetryRelease: resolvedExistedBefore,
-          // Preserve explicit true, false and null; only absence uses the cohort default.
+          // Fork builds default telemetry to off for new profiles while preserving explicit choices.
           optedIn:
             existing?.optedIn === true || existing?.optedIn === false || existing?.optedIn === null
               ? existing.optedIn
-              : resolvedExistedBefore
-                ? null
-                : true,
+              : false,
           installId: validId ? installId : randomUUID(),
           onboardingAgentSurfaceCohort: validId
             ? inherited

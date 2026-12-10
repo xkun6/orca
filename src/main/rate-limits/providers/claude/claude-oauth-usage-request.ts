@@ -12,7 +12,8 @@ import {
 } from './claude-oauth-usage-error'
 import { mapClaudeUsageWindow, type ClaudeUsageWindowInput } from './claude-usage-window'
 import { abortedClaudeRateLimitResult } from './claude-usage-result'
-import { readClaudeSettingsProxy } from './claude-settings-proxy'
+import { readClaudeSettingsExtraCaCerts, readClaudeSettingsProxy } from './claude-settings-proxy'
+import { fetchHttpsThroughProxyWithExtraCa } from './claude-extra-ca-fetch'
 import type { NetworkProxySettings } from '../../../../shared/network/network-proxy'
 import {
   mapClaudeExtraUsage,
@@ -138,18 +139,22 @@ export async function requestClaudeOAuthEndpoint(
 ): Promise<Response> {
   const client = getMainHttpClient()
   // Headless client.fetch does not apply app networkProxySettings, so compare only against process.env there.
-  const accountProxy = account
-    ? await readClaudeSettingsProxy(
-        account.configDir,
-        client.fetchThroughProxy ? account.networkProxySettings : undefined
-      )
-    : null
+  const [accountProxy, extraCaCertsPath] = account
+    ? await Promise.all([
+        readClaudeSettingsProxy(
+          account.configDir,
+          client.fetchThroughProxy ? account.networkProxySettings : undefined
+        ),
+        readClaudeSettingsExtraCaCerts(account.configDir)
+      ])
+    : [null, null]
   if (accountProxy?.httpProxyUrl) {
     if (signal?.aborted || options.shouldAbortBeforeSend?.()) {
       throw new DOMException('Request aborted before send', 'AbortError')
     }
+    const useExtraCaTunnel = Boolean(extraCaCertsPath)
     // Fail closed: a resolved settings.json proxy must never leak tokens onto the app-wide route.
-    if (!client.fetchThroughProxy) {
+    if (!useExtraCaTunnel && !client.fetchThroughProxy) {
       throw new Error(
         'Claude account settings.json configures a proxy that this host cannot enforce for usage checks.'
       )
@@ -160,14 +165,20 @@ export async function requestClaudeOAuthEndpoint(
     if (failed && failed.until > Date.now()) {
       throw new Error(failed.message)
     }
-    const timeoutMs = isPost ? (options.timeoutMs ?? API_TIMEOUT_MS) : PROXY_ATTEMPT_TIMEOUT_MS
+    const timeoutMs =
+      isPost || useExtraCaTunnel ? (options.timeoutMs ?? API_TIMEOUT_MS) : PROXY_ATTEMPT_TIMEOUT_MS
     options.onBeforeDispatch?.()
     try {
-      const response = await client.fetchThroughProxy(
-        accountProxy,
-        url,
-        oauthRequestInit(token, options, signal, timeoutMs)
-      )
+      const requestInit = oauthRequestInit(token, options, signal, timeoutMs)
+      const response =
+        useExtraCaTunnel && extraCaCertsPath
+          ? await fetchHttpsThroughProxyWithExtraCa(
+              accountProxy.httpProxyUrl,
+              extraCaCertsPath,
+              url,
+              requestInit
+            )
+          : await client.fetchThroughProxy!(accountProxy, url, requestInit)
       failedAccountProxyBackoff.delete(proxyKey)
       return response
     } catch (error) {

@@ -28,7 +28,10 @@ import type { MobileRelayMintFailure } from '../../../../../shared/remote-runtim
 import { useMobilePairingConnectionMode } from '../../mobile/use-mobile-pairing-connection-mode'
 import { useMobilePairingAddressPreference } from '../../mobile/use-mobile-pairing-address-preference'
 import { usePairingOfferExpiry } from '../../mobile/use-pairing-offer-expiry'
-import { useMobileRelayMintRecovery } from '../../mobile/use-mobile-relay-status'
+import {
+  useMobileRelayMintRecovery,
+  useMobileRelaySignedIn
+} from '../../mobile/use-mobile-relay-status'
 import { MOBILE_SETTING_ANCHORS, shouldOpenMobilePairingAddress } from './mobile-pane-search'
 import { copyMobileRelayDiagnostics } from './mobile-relay-diagnostics'
 import { useAutoGenerateMobileQr } from './pairing/mobile-qr-auto-generate'
@@ -50,7 +53,7 @@ export function MobilePane(): React.JSX.Element {
   const [refreshingNetworkInterfaces, setRefreshingNetworkInterfaces] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
   const [deviceCountAtQr, setDeviceCountAtQr] = useState<number | null>(null)
-  const signedIn = useAppStore((state) => state.orcaProfileAuthStatus?.state === 'connected')
+  const signedIn = useMobileRelaySignedIn()
   const settingsSearchQuery = useAppStore((state) => state.settingsSearchQuery)
   const [connectionMode, setConnectionMode] = useMobilePairingConnectionMode()
   const [rotateNextQr, setRotateNextQr] = useState(false)
@@ -179,7 +182,7 @@ export function MobilePane(): React.JSX.Element {
       if (
         !canMintMobilePairingOffer({
           connectionMode: preferredMode,
-          signedIn: useAppStore.getState().orcaProfileAuthStatus?.state === 'connected'
+          signedIn: signedIn || useAppStore.getState().orcaProfileAuthStatus?.state === 'connected'
         })
       ) {
         return
@@ -255,6 +258,7 @@ export function MobilePane(): React.JSX.Element {
       connectionMode,
       loadDevices,
       mountedRef,
+      signedIn,
       rotateNextQr,
       selectedAddress
     ]

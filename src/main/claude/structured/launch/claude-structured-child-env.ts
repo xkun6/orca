@@ -17,6 +17,7 @@ import { resolveClaudeCommandAsync } from '../../../codex-cli/command'
 import { withoutInheritedClaudeConfigDir } from './claude-config-dir-pin'
 import { stripInheritedAgentSessionEnv } from '../../../../shared/agent-launch/startup/parent-agent-session-env'
 import { overlayEnvironmentVariables } from '../../../../shared/shell/launch/environment-overlay'
+import { resolveReclaudeClaudeConfigDirFromProgramAndArgsAsync } from '../../reclaude/reclaude-claude-compat'
 
 function cloneDefinedEnv(env: NodeJS.ProcessEnv | Record<string, string>): Record<string, string> {
   const next: Record<string, string> = {}
@@ -116,6 +117,17 @@ export async function claudeChildEnvAsync(
   const inherited = withoutInheritedClaudeConfigDir(sources.inheritedEnv, process.platform)
   stripInheritedAgentSessionEnv(inherited)
   const env = decorateEnv(overlayEnvironmentVariables(inherited, sources.overlay, process.platform))
+  if (!env.CLAUDE_CONFIG_DIR?.trim()) {
+    const reclaudeConfigDir = await resolveReclaudeClaudeConfigDirFromProgramAndArgsAsync(
+      sources.configuredProgram ?? sources.command,
+      sources.prefixArgs,
+      env.HOME ?? env.USERPROFILE,
+      env
+    )
+    if (reclaudeConfigDir) {
+      env.CLAUDE_CONFIG_DIR = reclaudeConfigDir
+    }
+  }
   return runtimeOnPath
     ? withCliRuntimeOnPathAsync(sources.command, env, {
         platform: process.platform,

@@ -93,5 +93,19 @@ export async function readClaudeSettingsProxy(
   const unchanged =
     proxy.httpProxyUrl === inherited.httpProxyUrl &&
     proxy.httpProxyBypassRules === inherited.httpProxyBypassRules
-  return proxy.httpProxyUrl && !unchanged ? proxy : null
+  const hasExtraCa = Boolean(
+    managed.env.NODE_EXTRA_CA_CERTS?.trim() || user.env.NODE_EXTRA_CA_CERTS?.trim()
+  )
+  return proxy.httpProxyUrl && (!unchanged || hasExtraCa) ? proxy : null
+}
+
+/** Optional NODE_EXTRA_CA_CERTS path from Claude settings.json (used by Reclaude's local proxy CA). */
+export async function readClaudeSettingsExtraCaCerts(configDir: string): Promise<string | null> {
+  const [user, managed] = await Promise.all([
+    readClaudeSettingsFile(join(configDir, 'settings.json')),
+    readClaudeSettingsFile(claudeManagedSettingsFile())
+  ])
+  const candidate =
+    managed.env.NODE_EXTRA_CA_CERTS?.trim() || user.env.NODE_EXTRA_CA_CERTS?.trim() || ''
+  return candidate.length > 0 ? candidate : null
 }
