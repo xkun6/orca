@@ -589,6 +589,8 @@ jobs:
   release:
     needs: sync
     if: needs.sync.outputs.should_release == 'true'
+    permissions:
+      contents: write
     uses: ./.github/workflows/fork-release.yml
     with:
       tag: ${{ needs.sync.outputs.release_tag }}
