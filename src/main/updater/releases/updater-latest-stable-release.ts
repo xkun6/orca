@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION } from '../../daemon/protocol/daemon-protocol-version'
-import { normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import { MAIN_RELEASE_REPO, normalizeTagToVersion } from '../../../shared/updater/release-channel'
 import { compareVersions, isPrereleaseVersion, isValidVersion } from './updater-fallback'
 import {
   getPlatformManifestStatus,
@@ -9,7 +9,9 @@ import {
 import { raceWithAbort } from './updater-release-delay'
 import { isHeldForDaemonProtocol } from './updater-daemon-protocol-hold'
 
-const LATEST_RELEASE_URL = 'https://github.com/stablyai/orca/releases/latest'
+const LATEST_RELEASE_URL = `https://github.com/${MAIN_RELEASE_REPO}/releases/latest`
+const ESCAPED_RELEASE_REPO = MAIN_RELEASE_REPO.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const RELEASE_TAG_PATH_RE = new RegExp(`^/${ESCAPED_RELEASE_REPO}/releases/tag/([^/]+)$`)
 let inFlightLatestReleaseTag: Promise<string | null> | null = null
 
 async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string | null> {
@@ -28,7 +30,7 @@ async function resolveLatestStableTagName(signal?: AbortSignal): Promise<string 
         return null
       }
       const target = new URL(response.redirectUrl, LATEST_RELEASE_URL)
-      const match = target.pathname.match(/^\/stablyai\/orca\/releases\/tag\/([^/]+)$/)
+      const match = target.pathname.match(RELEASE_TAG_PATH_RE)
       if (target.origin !== 'https://github.com' || !match) {
         return null
       }

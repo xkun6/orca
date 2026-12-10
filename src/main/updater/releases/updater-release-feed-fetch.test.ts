@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const { netFetchMock } = vi.hoisted(() => ({ netFetchMock: vi.fn() }))
 vi.mock('electron', () => ({ net: { fetch: netFetchMock } }))
 
+import { MAIN_RELEASE_REPO } from '../../../shared/updater/release-channel'
 import { fetchReleaseFeedTags } from './updater-release-feed-fetch'
 
-const ENTRY =
-  '<entry><updated>2026-12-01T10:00:00Z</updated><link href="https://github.com/stablyai/orca/releases/tag/v1.4.300"/></entry>'
+const ENTRY = `<entry><updated>2026-12-01T10:00:00Z</updated><link href="https://github.com/${MAIN_RELEASE_REPO}/releases/tag/v1.4.300"/></entry>`
 const encoder = new TextEncoder()
 
 const FEED = ['<feed>', ENTRY, '</feed>']

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
+import { MAIN_RELEASE_REPO } from '../../../shared/updater/release-channel'
 
 const { netRequestMock } = vi.hoisted(() => ({ netRequestMock: vi.fn() }))
 vi.mock('electron', () => ({ net: { request: netRequestMock } }))
@@ -311,7 +312,7 @@ describe('resolveRemoteServerReleaseTarget', () => {
                 'redirect',
                 302,
                 'HEAD',
-                `https://github.com/stablyai/orca/releases/tag/${tag}`
+                `https://github.com/${MAIN_RELEASE_REPO}/releases/tag/${tag}`
               )
             })
           }

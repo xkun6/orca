@@ -1,0 +1,614 @@
+name: Fork Multi-Platform Release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.4.215)'
+        required: true
+        type: string
+      ref:
+        description: 'Commit SHA or ref to build'
+        required: true
+        type: string
+      version:
+        description: 'Desktop version without leading v (e.g. 1.4.215)'
+        required: true
+        type: string
+      build_windows:
+        description: 'Build Windows x64 installer'
+        required: false
+        default: true
+        type: boolean
+      build_linux:
+        description: 'Build Linux x64 AppImage/deb/rpm'
+        required: false
+        default: true
+        type: boolean
+      build_android:
+        description: 'Build Android APK'
+        required: false
+        default: true
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (leave empty to use v<package.json version>)'
+        required: false
+        default: ''
+        type: string
+      ref:
+        description: 'Commit SHA, branch, or tag to build (defaults to current ref)'
+        required: false
+        default: ''
+        type: string
+      build_windows:
+        description: 'Build Windows x64 installer'
+        required: false
+        default: true
+        type: boolean
+      build_linux:
+        description: 'Build Linux x64 AppImage/deb/rpm'
+        required: false
+        default: true
+        type: boolean
+      build_android:
+        description: 'Build Android APK'
+        required: false
+        default: true
+        type: boolean
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository != 'stablyai/orca'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      ref: ${{ steps.meta.outputs.ref }}
+      owner: ${{ steps.meta.outputs.owner }}
+      repo: ${{ steps.meta.outputs.repo }}
+      mobile_version: ${{ steps.meta.outputs.mobile_version }}
+      build_windows: ${{ steps.meta.outputs.build_windows }}
+      build_linux: ${{ steps.meta.outputs.build_linux }}
+      build_android: ${{ steps.meta.outputs.build_android }}
+
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+
+      - name: Resolve build metadata
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          BUILD_WINDOWS: ${{ github.event_name == 'push' || inputs.build_windows }}
+          BUILD_LINUX: ${{ github.event_name == 'push' || inputs.build_linux }}
+          BUILD_ANDROID: ${{ github.event_name == 'push' || inputs.build_android }}
+        run: |
+          set -euo pipefail
+
+          pkg_version="$(node -p "require('./package.json').version")"
+          mobile_version="$(node -p "require('./mobile/app.json').expo.version")"
+          commit_sha="$(git rev-parse HEAD)"
+
+          if [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF#refs/tags/}"
+          else
+            tag="v${pkg_version}"
+          fi
+
+          version="${INPUT_VERSION:-${tag#v}}"
+          owner="${GITHUB_REPOSITORY%%/*}"
+          repo="${GITHUB_REPOSITORY#*/}"
+
+          echo "Prepared fork release: ${owner}/${repo} tag=${tag} version=${version} mobile=${mobile_version} sha=${commit_sha}"
+          echo "Targets: windows=${BUILD_WINDOWS}, linux=${BUILD_LINUX}, android=${BUILD_ANDROID}"
+
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "ref=${commit_sha}"
+            echo "owner=${owner}"
+            echo "repo=${repo}"
+            echo "mobile_version=${mobile_version}"
+            echo "build_windows=${BUILD_WINDOWS}"
+            echo "build_linux=${BUILD_LINUX}"
+            echo "build_android=${BUILD_ANDROID}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: prepare
+    if: needs.prepare.outputs.build_windows == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+      ORCA_RELEASE_OWNER: ${{ needs.prepare.outputs.owner }}
+      ORCA_RELEASE_REPO: ${{ needs.prepare.outputs.repo }}
+      ORCA_WIN_UNSIGNED: '1'
+
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+
+      - name: Ensure Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          cargo --version
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          check-latest: true
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+
+      - name: Resolve electron-builder cache key
+        id: eb-versions
+        shell: bash
+        run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >> "$GITHUB_OUTPUT"
+
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: fork-eb-win-${{ steps.eb-versions.outputs.versions }}
+          restore-keys: |
+            fork-eb-win-
+
+      - name: Install dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies (for mobile-web bundle)
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Build desktop release payload
+        shell: bash
+        run: pnpm run build:release
+
+      - name: Package Windows x64 installer (unsigned fork mode)
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 30
+          max_attempts: 2
+          retry_wait_seconds: 30
+          command: node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; pnpm exec electron-builder --config config/electron-builder.config.cjs --win --x64 --publish never
+        env:
+          ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.ref }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+
+      - name: Verify Windows artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for required in orca-windows-setup.exe orca-windows-setup.exe.blockmap latest.yml; do
+            if [ ! -s "dist/$required" ]; then
+              echo "::error::Missing or empty Windows artifact: dist/$required"
+              exit 1
+            fi
+          done
+          ls -lh dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-release-windows
+          path: |
+            dist/orca-windows-setup.exe
+            dist/orca-windows-setup.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  build-linux:
+    needs: prepare
+    if: needs.prepare.outputs.build_linux == 'true'
+    # Keep ubuntu-24.04 so GCC does not target amd64v3 (AVX-only) in node-pty.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      NODE_OPTIONS: --max-old-space-size=4096
+      ORCA_RELEASE_OWNER: ${{ needs.prepare.outputs.owner }}
+      ORCA_RELEASE_REPO: ${{ needs.prepare.outputs.repo }}
+
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+
+      - name: Install Linux packaging and runtime dependencies
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y python3-gi gir1.2-atspi-2.0 at-spi2-core xclip xdotool rpm
+
+      - name: Ensure Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            rustup toolchain install stable --profile minimal
+            rustup default stable
+          fi
+          cargo --version
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          check-latest: true
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+
+      - name: Use external node-gyp on Linux
+        shell: bash
+        run: |
+          npm install -g node-gyp@11.5.0
+          echo "npm_config_node_gyp=$(npm root -g)/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
+
+      - name: Resolve electron-builder cache key
+        id: eb-versions
+        shell: bash
+        run: node -p "const d = require('./package.json').devDependencies; 'versions=electron' + d.electron + '-builder' + d['electron-builder']" >> "$GITHUB_OUTPUT"
+
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: fork-eb-linux-x64-${{ steps.eb-versions.outputs.versions }}
+          restore-keys: |
+            fork-eb-linux-x64-
+
+      - name: Install dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 20
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies (for mobile-web bundle)
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Prepare Ubuntu 20.04 Linux native helpers
+        uses: ./.github/actions/prepare-wayland-clipboard
+        with:
+          save-cache: 'true'
+
+      - name: Build desktop release payload
+        shell: bash
+        run: pnpm run build:release
+
+      - name: Package Linux x64 AppImage, deb, and rpm
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 30
+          max_attempts: 2
+          retry_wait_seconds: 30
+          command: node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron && pnpm exec electron-builder --config config/electron-builder.config.cjs --linux AppImage deb rpm --x64 --publish never
+        env:
+          ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.ref }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+
+      - name: Verify Linux artifacts
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          for required in \
+            latest-linux.yml \
+            orca-linux.AppImage \
+            "orca-ide_${VERSION}_amd64.deb" \
+            "orca-ide-${VERSION}.x86_64.rpm"; do
+            if [ ! -s "dist/$required" ]; then
+              echo "::error::Missing or empty Linux artifact: dist/$required"
+              exit 1
+            fi
+          done
+          ls -lh dist/latest-linux.yml dist/orca-linux.AppImage "dist/orca-ide_${VERSION}_amd64.deb" "dist/orca-ide-${VERSION}.x86_64.rpm"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-release-linux
+          path: |
+            dist/latest-linux.yml
+            dist/orca-linux.AppImage
+            dist/orca-ide_${{ needs.prepare.outputs.version }}_amd64.deb
+            dist/orca-ide-${{ needs.prepare.outputs.version }}.x86_64.rpm
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  build-android:
+    needs: prepare
+    if: needs.prepare.outputs.build_android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          check-latest: true
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: fork-gradle-${{ hashFiles('mobile/package.json', 'mobile/pnpm-lock.yaml') }}
+          restore-keys: |
+            fork-gradle-
+
+      - name: Install mobile dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 15
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm --dir mobile install --frozen-lockfile
+
+      - name: Expo prebuild Android
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Decode optional fork Android keystore
+        id: keystore
+        env:
+          ORCA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ORCA_ANDROID_KEYSTORE_BASE64 }}
+          ORCA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ORCA_ANDROID_KEYSTORE_PASSWORD }}
+          ORCA_ANDROID_KEY_ALIAS: ${{ secrets.ORCA_ANDROID_KEY_ALIAS }}
+          ORCA_ANDROID_KEY_PASSWORD: ${{ secrets.ORCA_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ORCA_ANDROID_KEYSTORE_BASE64" ] && [ -n "$ORCA_ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ORCA_ANDROID_KEY_ALIAS" ] && [ -n "$ORCA_ANDROID_KEY_PASSWORD" ]; then
+            umask 077
+            printf '%s' "$ORCA_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/orca-release.keystore"
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "Using custom release keystore for Android APK signing."
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "ORCA_ANDROID_KEYSTORE_* secrets not fully set; building release APK signed with Expo debug keystore."
+          fi
+
+      - name: Build Android release APK
+        env:
+          ORCA_ANDROID_REQUIRE_RELEASE_SIGNING: ${{ steps.keystore.outputs.configured }}
+          ORCA_ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.configured == 'true' && format('{0}/orca-release.keystore', runner.temp) || '' }}
+          ORCA_ANDROID_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.configured == 'true' && secrets.ORCA_ANDROID_KEYSTORE_PASSWORD || '' }}
+          ORCA_ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.configured == 'true' && secrets.ORCA_ANDROID_KEY_ALIAS || '' }}
+          ORCA_ANDROID_KEY_PASSWORD: ${{ steps.keystore.outputs.configured == 'true' && secrets.ORCA_ANDROID_KEY_PASSWORD || '' }}
+        run: cd android && ./gradlew assembleRelease
+
+      - name: Remove keystore from runner temp
+        if: always()
+        run: rm -f "$RUNNER_TEMP/orca-release.keystore"
+
+      - name: Checksum Android APK
+        run: |
+          set -euo pipefail
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$apk" ]; then
+            echo "::error::Missing or empty Android APK: $apk"
+            exit 1
+          fi
+          sha256="$(sha256sum "$apk" | cut -d ' ' -f 1)"
+          printf '%s *app-release.apk\n' "$sha256" > "${apk}.sha256"
+          ls -lh "$apk" "${apk}.sha256"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: fork-release-android
+          path: |
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+            mobile/android/app/build/outputs/apk/release/app-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  publish-release:
+    needs: [prepare, build-windows, build-linux, build-android]
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') &&
+      (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') &&
+      (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-android.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET_SHA: ${{ needs.prepare.outputs.ref }}
+      MOBILE_VERSION: ${{ needs.prepare.outputs.mobile_version }}
+
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - name: Download Windows artifacts
+        if: needs.build-windows.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: fork-release-windows
+          path: .release-assets/desktop
+
+      - name: Download Linux artifacts
+        if: needs.build-linux.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: fork-release-linux
+          path: .release-assets/desktop
+
+      - name: Download Android artifacts
+        if: needs.build-android.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: fork-release-android
+          path: .release-assets/android
+
+      - name: Ensure desktop release tag points to target commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          existing_sha="$(git ls-remote --tags origin "refs/tags/${TAG}" | awk '{print $1}' | head -n 1 || true)"
+          if [ "$existing_sha" != "$TARGET_SHA" ]; then
+            git tag -f "$TAG" "$TARGET_SHA"
+            git push --force origin "refs/tags/${TAG}"
+          fi
+
+      - name: Publish desktop + Android assets to main fork GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          assets=()
+          for f in .release-assets/desktop/* .release-assets/android/*; do
+            if [ -f "$f" ]; then
+              assets+=("$f")
+            fi
+          done
+
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::No release assets found to publish."
+            exit 1
+          fi
+
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "## Fork Release ${TAG}"
+            echo ""
+            echo "- Commit: \`${TARGET_SHA}\`"
+            echo "- Auto-update feed: \`https://github.com/${GITHUB_REPOSITORY}/releases\`"
+            echo ""
+            echo "### Included Assets"
+            for f in "${assets[@]}"; do
+              echo "- \`$(basename "$f")\`"
+            done
+          } > "$notes_file"
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest --notes-file "$notes_file"
+          else
+            gh release create "$TAG" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$TARGET_SHA" \
+              --title "Orca ${TAG}" \
+              --latest \
+              --notes-file "$notes_file"
+          fi
+
+      - name: Publish Android updater release tag (android-v*)
+        if: needs.build-android.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          android_tag="android-v${MOBILE_VERSION}"
+          apk=".release-assets/android/app-release.apk"
+          sha=".release-assets/android/app-release.apk.sha256"
+
+          git tag -f "$android_tag" "$TARGET_SHA"
+          git push --force origin "refs/tags/${android_tag}"
+
+          notes="Orca Mobile Android ${android_tag} (built from ${TAG} / ${TARGET_SHA})."
+          if gh release view "$android_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$android_tag" "$apk" "$sha" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$android_tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false --notes "$notes"
+          else
+            gh release create "$android_tag" "$apk" "$sha" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$TARGET_SHA" \
+              --title "Orca Mobile Android ${android_tag}" \
+              --prerelease \
+              --latest=false \
+              --notes "$notes"
+          fi

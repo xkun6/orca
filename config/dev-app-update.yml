@@ -1,4 +1,4 @@
 provider: github
-owner: stablyai
+owner: xkun6
 repo: orca
 updaterCacheDirName: orca-updater
