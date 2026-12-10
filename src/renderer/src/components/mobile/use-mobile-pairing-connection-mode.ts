@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useAppStore } from '@/store'
 import { useOrcaTeamFeatureBlocked } from '@/lib/orca-team-policy'
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../../../shared/orca-profiles/orca-cloud-team-policy'
-import { isRelayAvailableWithoutSignIn, useMobileRelayStatus } from './use-mobile-relay-status'
 import {
   nextMobilePairingConnectionMode,
   resolveMobilePairingConnectionMode,
@@ -15,10 +14,7 @@ export function useMobilePairingConnectionMode(): [
   React.Dispatch<React.SetStateAction<MobilePairingConnectionMode>>
 ] {
   const savedConnectionMode = useAppStore((s) => s.settings?.mobilePairingConnectionMode)
-  const relayStatus = useMobileRelayStatus()
-  const signedIn =
-    useAppStore((s) => s.orcaProfileAuthStatus?.state === 'connected') ||
-    isRelayAvailableWithoutSignIn(relayStatus)
+  const signedIn = useAppStore((s) => s.orcaProfileAuthStatus?.state === 'connected')
   const relayBlocked = useOrcaTeamFeatureBlocked(ORCA_CLOUD_TEAM_POLICY_FLAGS.mobileRelay)
   const [connectionMode, setConnectionMode] = useState<MobilePairingConnectionMode>(() =>
     resolveMobilePairingConnectionMode(savedConnectionMode, { signedIn })

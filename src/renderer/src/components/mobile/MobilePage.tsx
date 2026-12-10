@@ -19,11 +19,7 @@ import { useMobilePairingQrInvalidation } from './use-mobile-pairing-qr-invalida
 import { useMobileInstallActions } from './use-mobile-install-actions'
 import { useMobilePagePairedDevices } from './use-mobile-page-paired-devices'
 import { usePairingOfferExpiry } from './use-pairing-offer-expiry'
-import {
-  isRelayAvailableWithoutSignIn,
-  useMobileRelayMintRecovery,
-  useMobileRelayStatus
-} from './use-mobile-relay-status'
+import { useMobileRelayMintRecovery } from './use-mobile-relay-status'
 import type { MobileRelayMintFailure } from '../../../../shared/remote-runtime/relay/mobile-relay-mint-failure'
 import {
   type MobilePairingAddressChange,
@@ -42,10 +38,7 @@ export default function MobilePage(): React.JSX.Element {
   const [pairingQrError, setPairingQrError] = useState(false)
   const [relayMintFailure, setRelayMintFailure] = useState<MobileRelayMintFailure | null>(null)
   const [pairLoading, setPairLoading] = useState(false)
-  const relayStatus = useMobileRelayStatus()
-  const signedIn =
-    useAppStore((state) => state.orcaProfileAuthStatus?.state === 'connected') ||
-    isRelayAvailableWithoutSignIn(relayStatus)
+  const signedIn = useAppStore((state) => state.orcaProfileAuthStatus?.state === 'connected')
   const refreshAuthStatus = useAppStore((state) => state.fetchOrcaProfileAuthStatus)
   const [connectionMode, setConnectionMode] = useMobilePairingConnectionMode()
   const [networkInterfaces, setNetworkInterfaces] = useState<PairingNetworkInterface[]>([])

@@ -17,7 +17,6 @@ import { MobilePairingConnectionOptions } from '../../mobile/pairing/MobilePairi
 import { MobilePairingSetupSection } from './pairing/MobilePairingSetupSection'
 import { MobileRelayMintFailureNotice } from '../../mobile/mobile-relay-mint-failure-notice'
 import { WindowsFirewallNotice } from '../../mobile/WindowsFirewallNotice'
-import { WslHostsSignedOutMobileNotice } from '../../mobile/WslHostsSignedOutMobileNotice'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import {
@@ -28,13 +27,9 @@ import type { MobileRelayMintFailure } from '../../../../../shared/remote-runtim
 import { useMobilePairingConnectionMode } from '../../mobile/use-mobile-pairing-connection-mode'
 import { useMobilePairingAddressPreference } from '../../mobile/use-mobile-pairing-address-preference'
 import { usePairingOfferExpiry } from '../../mobile/use-pairing-offer-expiry'
-import {
-  useMobileRelayMintRecovery,
-  useMobileRelaySignedIn
-} from '../../mobile/use-mobile-relay-status'
+import { useMobileRelayMintRecovery } from '../../mobile/use-mobile-relay-status'
 import { MOBILE_SETTING_ANCHORS, shouldOpenMobilePairingAddress } from './mobile-pane-search'
 import { copyMobileRelayDiagnostics } from './mobile-relay-diagnostics'
-import { useAutoGenerateMobileQr } from './pairing/mobile-qr-auto-generate'
 
 export function MobilePane(): React.JSX.Element {
   const t = useTranslate()
@@ -53,7 +48,7 @@ export function MobilePane(): React.JSX.Element {
   const [refreshingNetworkInterfaces, setRefreshingNetworkInterfaces] = useState(false)
   const [codeCopied, setCodeCopied] = useState(false)
   const [deviceCountAtQr, setDeviceCountAtQr] = useState<number | null>(null)
-  const signedIn = useMobileRelaySignedIn()
+  const signedIn = useAppStore((state) => state.orcaProfileAuthStatus?.state === 'connected')
   const settingsSearchQuery = useAppStore((state) => state.settingsSearchQuery)
   const [connectionMode, setConnectionMode] = useMobilePairingConnectionMode()
   const [rotateNextQr, setRotateNextQr] = useState(false)
@@ -182,7 +177,7 @@ export function MobilePane(): React.JSX.Element {
       if (
         !canMintMobilePairingOffer({
           connectionMode: preferredMode,
-          signedIn: signedIn || useAppStore.getState().orcaProfileAuthStatus?.state === 'connected'
+          signedIn: useAppStore.getState().orcaProfileAuthStatus?.state === 'connected'
         })
       ) {
         return
@@ -258,7 +253,6 @@ export function MobilePane(): React.JSX.Element {
       connectionMode,
       loadDevices,
       mountedRef,
-      signedIn,
       rotateNextQr,
       selectedAddress
     ]
@@ -340,9 +334,6 @@ export function MobilePane(): React.JSX.Element {
   })
 
   const canGenerate = canMintMobilePairingOffer({ connectionMode, signedIn })
-  useAutoGenerateMobileQr('local', canGenerate, () => {
-    void generateQR()
-  })
 
   return (
     <>
@@ -416,8 +407,6 @@ export function MobilePane(): React.JSX.Element {
           address={selectedAddress}
           usingRelay={connectionMode === 'automatic'}
         />
-
-        <WslHostsSignedOutMobileNotice visible={signedIn && connectionMode === 'automatic'} />
       </div>
 
       <div id={MOBILE_SETTING_ANCHORS.devices} data-settings-row="" className="py-4">

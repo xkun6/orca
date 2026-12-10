@@ -1,17 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { useAppStore } from '@/store'
 import type { MobileRelayStatusDetail } from '../../../../shared/remote-runtime/relay/mobile-relay-status'
 import type { MobileRelayMintFailure } from '../../../../shared/remote-runtime/relay/mobile-relay-mint-failure'
-
-export function isRelayAvailableWithoutSignIn(detail: MobileRelayStatusDetail): boolean {
-  return detail.status !== 'offline'
-}
-
-export function useMobileRelaySignedIn(): boolean {
-  const cloudSignedIn = useAppStore((state) => state.orcaProfileAuthStatus?.state === 'connected')
-  const relayStatus = useMobileRelayStatus()
-  return cloudSignedIn || isRelayAvailableWithoutSignIn(relayStatus)
-}
 
 export function useMobileRelayStatus(): MobileRelayStatusDetail {
   const [relayStatus, setRelayStatus] = useState<MobileRelayStatusDetail>({ status: 'offline' })

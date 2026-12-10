@@ -32,7 +32,25 @@ describe('Orca cloud auth config read from the installed app environment', () =>
     )
     expect(getOrcaCloudAuthConfig({})).toMatchObject({
       configured: true,
-      config: { apiBaseUrl: 'https://login.onorca.dev', clientId: 'orca-desktop' }
+      config: {
+        apiBaseUrl: 'https://orca.mcplugin.top',
+        relayDirectorUrl: 'https://orca.mcplugin.top',
+        clientId: 'orca-desktop'
+      }
+    })
+    expect(
+      getOrcaCloudAuthConfig({
+        ORCA_CLOUD_API_URL: 'https://custom-auth.example.com',
+        ORCA_CLOUD_CLIENT_ID: 'custom-client',
+        ORCA_RELAY_URL: 'https://custom-relay.example.com'
+      })
+    ).toMatchObject({
+      configured: true,
+      config: {
+        apiBaseUrl: 'https://custom-auth.example.com',
+        relayDirectorUrl: 'https://custom-relay.example.com',
+        clientId: 'custom-client'
+      }
     })
   })
 
@@ -63,8 +81,9 @@ describe('Orca cloud auth config read from the installed app environment', () =>
     ).toMatchObject({
       configured: true,
       config: {
-        apiBaseUrl: 'https://login.onorca.dev',
-        authorizeEndpoint: 'https://login.onorca.dev/v1/desktop/auth/authorize',
+        apiBaseUrl: 'https://orca.mcplugin.top',
+        authorizeEndpoint: 'https://orca.mcplugin.top/v1/desktop/auth/authorize',
+        relayDirectorUrl: 'https://orca.mcplugin.top',
         clientId: 'orca-desktop'
       }
     })

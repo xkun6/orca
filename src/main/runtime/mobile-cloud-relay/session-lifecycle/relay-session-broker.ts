@@ -10,19 +10,15 @@ import type { RelayHostCloseReason } from '../../../../shared/remote-runtime/rel
 import type { DeviceCredentialInstallAuthorization } from '../control-channel/relay-control-requests'
 import {
   deriveRelayHostId,
+  exchangeRelayAuthorization,
   requestRelayAssignment,
   type RelayAuthorization,
   type RelayAssignment
 } from '../director/relay-http-client'
 import { relayIdentityKey } from '../authentication/relay-auth-identity'
-import type { RelayControlRecovery } from '../authentication/relay-coordinated-broker'
 import { RelayOriginPool } from '../origin-lifecycle/relay-origin-pool'
 import { RelayRegionRefresh } from '../region-selection/relay-region-refresh'
 import { relayRenewalDelayMs } from './relay-renewal-jitter'
-import {
-  isLockedRelayBrokerOptions,
-  resolveInitialRelayAuthorization
-} from './locked-relay-authorization'
 import { RelayRenewalOrigin, renewRelayAuthorization } from './relay-renewal-origin'
 import { RelayWallClockTimer } from './relay-wall-clock-timer'
 
@@ -105,10 +101,6 @@ export class RelaySessionBroker {
     return !this.closed && this.originPool.isRecovering()
   }
 
-  get controlRecovery(): RelayControlRecovery | null {
-    return this.closed ? null : this.originPool
-  }
-
   get endpoint(): RelayCredentials.MobileRelayEndpoint | null {
     const assignment = this.originPool.activeAssignment
     if (!assignment) {
@@ -124,11 +116,19 @@ export class RelaySessionBroker {
     }
   }
 
+  createInvite(relayDeviceId: string) {
+    const control = this.originPool.activeControl
+    if (!control) {
+      return Promise.reject(new Error('relay_control_not_active'))
+    }
+    return control.createInvite(relayDeviceId)
+  }
+
   async createPairingRelay(relayDeviceId: string): Promise<PairingRelay> {
     const assignment = this.originPool.activeAssignment
     const control = this.originPool.activeControl
     if (!assignment || !control) {
-      throw new Error(`relay_${this.originPool.controlFailure ?? 'control_not_active'}`)
+      throw new Error('relay_control_not_active')
     }
     const invite = await control.createInvite(relayDeviceId)
     this.assertCurrent()
@@ -219,7 +219,12 @@ export class RelaySessionBroker {
   private async open(accessToken: string): Promise<void> {
     this.publishStatus('connecting')
     const [authorization, preferredRegion] = await Promise.all([
-      resolveInitialRelayAuthorization(this.options, accessToken),
+      exchangeRelayAuthorization({
+        endpoint: this.options.authConfig.relayTokenEndpoint,
+        accessToken,
+        keypair: this.options.keypair,
+        fetch: this.options.fetch
+      }),
       this.options.resolvePreferredRegion?.().catch(() => undefined) ?? Promise.resolve(undefined)
     ])
     this.assertCurrent()
@@ -254,7 +259,7 @@ export class RelaySessionBroker {
 
   private scheduleRefresh(): void {
     const authorization = this.authorization
-    if (!authorization || this.closed || isLockedRelayBrokerOptions(this.options)) {
+    if (!authorization || this.closed) {
       return
     }
     const now = (this.options.now ?? Date.now)()

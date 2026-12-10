@@ -277,7 +277,7 @@ jobs:
               src/shared/updater/release-channel.test.ts \
               src/main/updater/releases/updater-release-feed-fetch.test.ts \
               src/main/updater/releases/updater-daemon-protocol-guard.test.ts \
-              src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.test.ts \
+              src/main/orca-profiles/cloud-auth/profile-cloud-auth-config.test.ts \
               src/main/claude/reclaude/reclaude-claude-compat.test.ts
           } > "$RUNNER_TEMP/verify-failure.log" 2>&1
           status=$?
@@ -351,7 +351,7 @@ jobs:
              - \`src/shared/updater/release-channel.ts\` MUST keep \`MAIN_RELEASE_REPO = '${GITHUB_REPOSITORY}'\`.
              - \`config/dev-app-update.yml\` and \`config/electron-builder.config.cjs\` MUST keep publishing to this fork (\`${GITHUB_REPOSITORY}\`) and keep unsigned Windows auto-update support (\`verifyUpdateCodeSignature: false\`, no SignPath \`publisherName\`).
              - \`mobile/src/app-update/github-release-update-source.ts\` MUST keep reading \`MAIN_RELEASE_REPO\`.
-             - Fork default locked relay (\`src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.ts\`: \`https://orca.mcplugin.top\` and \`6a45b49c-98e7-4f4a-9daf-ec309ab53cd6\`, env-overridable) MUST remain intact.
+             - Fork self-hosted relay & auth defaults (\`src/main/orca-profiles/cloud-auth/profile-cloud-auth-config.ts\`: \`PRODUCTION_API_BASE_URL = 'https://orca.mcplugin.top'\`, \`PRODUCTION_RELAY_DIRECTOR_URL = 'https://orca.mcplugin.top'\`, \`PRODUCTION_CLIENT_ID = 'orca-desktop'\`, still env-overridable; and \`src/shared/orca-account-server-sign-in.ts\` allowing \`https://orca.mcplugin.top/\`) MUST remain intact.
              - Fork telemetry-off defaults (\`electron.vite.config.ts\` and \`loaded-cohort-migrations.ts\`) MUST remain intact.
              - Reclaude (\`rec\` / \`reclaude\`) Claude compatibility and OAuth quota proxy CA support (\`src/main/claude/reclaude/reclaude-claude-compat.ts\`, \`claude-extra-ca-fetch.ts\`) MUST remain intact.
              - \`.github/workflows/fork-upstream-sync.yml\` and \`.github/workflows/fork-release.yml\` MUST remain intact.
@@ -361,7 +361,7 @@ jobs:
              - \`git ls-files -u\` (must be empty)
              - \`git diff --check\`
              - \`pnpm run typecheck\`
-             - \`pnpm exec vitest run --config config/vitest.config.ts src/shared/updater/release-channel.test.ts src/main/updater/releases/updater-release-feed-fetch.test.ts src/main/updater/releases/updater-daemon-protocol-guard.test.ts src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.test.ts src/main/claude/reclaude/reclaude-claude-compat.test.ts\`
+             - \`pnpm exec vitest run --config config/vitest.config.ts src/shared/updater/release-channel.test.ts src/main/updater/releases/updater-release-feed-fetch.test.ts src/main/updater/releases/updater-daemon-protocol-guard.test.ts src/main/orca-profiles/cloud-auth/profile-cloud-auth-config.test.ts src/main/claude/reclaude/reclaude-claude-compat.test.ts\`
           6. Do NOT run \`git commit\`, \`git push\`, or \`git tag\`. The CI workflow will verify and commit after you finish.
           7. End with a concise Markdown summary of every conflict resolved and fix applied.
 
@@ -441,7 +441,7 @@ jobs:
               src/shared/updater/release-channel.test.ts \
               src/main/updater/releases/updater-release-feed-fetch.test.ts \
               src/main/updater/releases/updater-daemon-protocol-guard.test.ts \
-              src/main/runtime/mobile-cloud-relay/authentication/locked-relay-config.test.ts \
+              src/main/orca-profiles/cloud-auth/profile-cloud-auth-config.test.ts \
               src/main/claude/reclaude/reclaude-claude-compat.test.ts
           } > "$RUNNER_TEMP/final-verify.log" 2>&1
           status=$?

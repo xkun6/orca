@@ -4,10 +4,6 @@ import {
 } from '../../../shared/network/cloud-service-url'
 import { resolvePushGatewayOrigin } from '../../runtime/push/push-gateway-origin'
 import { getAppEnvironment, hasAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
-import {
-  DEFAULT_FORK_RELAY_DIRECTOR_URL,
-  resolveLockedRelayConfig
-} from '../../runtime/mobile-cloud-relay/authentication/locked-relay-config'
 import { isDeviceManaged } from '../managed-policy/managed-policy-state'
 
 export type OrcaCloudAuthConfig = {
@@ -27,9 +23,9 @@ export type OrcaCloudAuthConfig = {
 }
 
 const DEFAULT_SCOPE = 'openid profile email offline_access'
-const PRODUCTION_API_BASE_URL = 'https://login.onorca.dev'
+const PRODUCTION_API_BASE_URL = 'https://orca.mcplugin.top'
 const PRODUCTION_CLIENT_ID = 'orca-desktop'
-const PRODUCTION_RELAY_DIRECTOR_URL = DEFAULT_FORK_RELAY_DIRECTOR_URL
+const PRODUCTION_RELAY_DIRECTOR_URL = 'https://orca.mcplugin.top'
 
 // Packaged main omits NODE_ENV; use packaged status to gate development auth overrides.
 // No installed environment (a bare Node import) reads as unpackaged, as Electron's absent `app` did.
@@ -106,33 +102,6 @@ export function getOrcaCloudAuthConfig(
       clientId,
       scope: effectiveEnv.ORCA_CLOUD_AUTH_SCOPE?.trim() || DEFAULT_SCOPE
     }
-  }
-}
-
-/** Fallback relay-only config for unpackaged/dev builds when locked fork relay is enabled. */
-export function getLockedRelayAuthConfig(
-  env: NodeJS.ProcessEnv = process.env,
-  packaged: boolean = isPackagedOrcaBuild()
-): OrcaCloudAuthConfig | null {
-  const locked = resolveLockedRelayConfig(env, !packaged)
-  if (!locked) {
-    return null
-  }
-  const base = locked.directorUrl
-  return {
-    apiBaseUrl: base,
-    authorizeEndpoint: endpoint(base, '/v1/desktop/auth/authorize'),
-    sessionEndpoint: endpoint(base, '/v1/desktop/auth/session'),
-    refreshEndpoint: endpoint(base, '/v1/desktop/auth/refresh'),
-    capabilitiesEndpoint: endpoint(base, '/v1/desktop/auth/capabilities'),
-    profileEndpoint: endpoint(base, '/v1/desktop/auth/profile'),
-    orgEndpoint: endpoint(base, '/v1/desktop/auth/org'),
-    logoutEndpoint: endpoint(base, '/v1/desktop/auth/logout'),
-    relayTokenEndpoint: endpoint(base, '/v1/desktop/auth/relay-token'),
-    connectorTokenEndpoint: endpoint(base, '/v1/desktop/auth/connector-token'),
-    relayDirectorUrl: locked.directorUrl,
-    clientId: PRODUCTION_CLIENT_ID,
-    scope: DEFAULT_SCOPE
   }
 }
 
