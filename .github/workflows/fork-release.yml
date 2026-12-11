@@ -501,7 +501,7 @@ jobs:
       contents: write
 
     env:
-      GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN || github.token }}
+      GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
       TARGET_SHA: ${{ needs.prepare.outputs.ref }}
