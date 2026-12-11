@@ -50,6 +50,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
+      actions: write
       contents: write
       pull-requests: write
     outputs:
@@ -592,6 +593,31 @@ jobs:
 
           echo "::error::Upstream merge for ${UPSTREAM_TAG} failed verification; opened rescue PR on branch ${rescue_branch}."
           exit 1
+
+      - name: Disable newly synced non-fork upstream workflows
+        if: steps.resolve.outputs.action == 'merge' && steps.verify.outputs.passed == 'true' && inputs.dry_run != true
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Allow GitHub a moment to register any new workflow files pushed from upstream.
+          sleep 3
+          workflows="$(
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows" --paginate \
+              --jq '.workflows[] | select(.state == "active" and (.path | test("^\\.github/workflows/fork-") | not)) | "\(.id)\t\(.path)"' \
+              2>/dev/null || true
+          )"
+          if [ -z "$workflows" ]; then
+            echo "No active non-fork upstream workflows found."
+            exit 0
+          fi
+          while IFS=$'\t' read -r wf_id wf_path; do
+            [ -n "$wf_id" ] || continue
+            if gh workflow disable "$wf_id" --repo "$GITHUB_REPOSITORY" 2>/dev/null; then
+              echo "Disabled upstream workflow ${wf_id} (${wf_path})"
+            else
+              echo "::warning::Could not disable upstream workflow ${wf_id} (${wf_path})"
+            fi
+          done <<< "$workflows"
 
   release:
     needs: sync

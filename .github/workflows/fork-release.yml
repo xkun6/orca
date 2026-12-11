@@ -65,7 +65,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-release-${{ inputs.tag || github.ref }}
+  group: fork-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -512,7 +512,8 @@ jobs:
         uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.ref }}
-          token: ${{ secrets.FORK_SYNC_TOKEN || github.token }}
+          # Use github.token (with contents: write) so tag pushes never recursively re-trigger push:tags workflows.
+          token: ${{ github.token }}
 
       - name: Download Windows artifacts
         if: needs.build-windows.result == 'success'
