@@ -38,6 +38,7 @@ import { noteClaudeMcpConfigRefused } from '../../../mcp-servers/mcp-agent-probl
 import type { ClaudeCliFlagSupport } from '../../cli-capabilities/claude-cli-flag-support'
 import { resolveClaudeLaunchFlags } from './claude-structured-launch-flags'
 import { withNativeChatVisualsEnv } from '../../../native-chat/conversation-files/native-chat-visuals-delivery'
+import { ensureReclaudeDaemonRunning } from '../../reclaude/reclaude-claude-compat'
 import { claudeLaunchResumesTranscript } from './claude-structured-launch-home'
 import type { StructuredAgentLaunchPartResolver } from '../../../runtime/agent-session/launch/structured-agent-launch-composition'
 import { claudeSessionIdForOrcaSession } from '../lifecycle/claude-structured-session-id'
@@ -103,6 +104,13 @@ export async function resolveClaudeStructuredInvocation(
   deps.signal?.throwIfAborted()
   // Preserve proxy credentials alongside ANTHROPIC_BASE_URL for every account.
   const env = await claudeChildEnvAsync(sources, decorateEnv, options)
+  assertStructuredAgentResolutionCurrent(deps.operation)
+  deps.signal?.throwIfAborted()
+  await ensureReclaudeDaemonRunning(sources.command, {
+    env,
+    configuredProgram: sources.configuredProgram,
+    signal: deps.signal
+  })
   assertStructuredAgentResolutionCurrent(deps.operation)
   deps.signal?.throwIfAborted()
   return { command: sources.command, prefixArgs: sources.prefixArgs, env, account: auth.account }

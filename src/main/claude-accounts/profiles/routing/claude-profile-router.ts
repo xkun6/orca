@@ -48,6 +48,7 @@ import {
   type ClaudeFolderLogin
 } from '../../sign-in/claude-account-folder'
 import {
+  ensureEffectiveReclaudeDaemon,
   refreshEffectiveReclaudeConfigDir,
   resolveEffectiveClaudeUserConfigDir
 } from '../../../claude/reclaude/reclaude-claude-compat'
@@ -151,6 +152,11 @@ export class ClaudeProfileRouter {
     await this.envReady
     await refreshEffectiveReclaudeConfigDir(this.env, this.args.getSettings(), this.userHome)
     return this.systemDefaultHome()
+  }
+
+  ensureReclaudeDaemon(signal?: AbortSignal) {
+    const getEnv = () => this.envReady.then(() => this.env)
+    return ensureEffectiveReclaudeDaemon(getEnv, this.args.getSettings(), this.userHome, signal)
   }
 
   /** Never fall back from a missing folder: that would run the wrong account. `identity` names

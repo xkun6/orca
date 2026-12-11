@@ -7,14 +7,20 @@ import {
   withCodexHomeProcessLock
 } from '../../codex-cli/codex-home-process-lock'
 import {
+  CANCELED_GENERATION_RESULT,
   clearLocalGenerationCancelToken,
   localGenerationLaneKey,
+  runCancelableLocalGeneration,
   setLocalGenerationCancelToken
 } from './source-control-generation-lanes'
 import { runLocalSourceControlPlan } from './source-control-local-process'
 import { prepareSourceControlReadOnlyPlan } from '../policies/source-control-read-only-policy'
 import { SOURCE_CONTROL_GENERATION_TIMEOUT_MS } from './source-control-generation-limits'
 import { textGenerationFailure } from '../../../shared/text-generation/text-generation-failure-copy'
+import {
+  ensureReclaudeDaemonRunning,
+  isReclaudeClaudeBinary
+} from '../../claude/reclaude/reclaude-claude-compat'
 import type {
   InternalTextGenerationResult,
   LocalGenerationTarget,
@@ -59,6 +65,38 @@ export function runLocalPlanForAgent(input: {
       spawnAgent: input.spawnAgent,
       timeoutMs: timeoutMs ?? input.timeoutMs
     })
+  if (!wslDistro && input.agentId === 'claude' && isReclaudeClaudeBinary(input.plan.binary)) {
+    if (input.shouldExecute?.() === false) {
+      return Promise.resolve(CANCELED_GENERATION_RESULT)
+    }
+    const ensureStartedAt = Date.now()
+    return runCancelableLocalGeneration(
+      input.operation,
+      input.target.cwd,
+      (_isCanceled, signal) =>
+        ensureReclaudeDaemonRunning(input.plan.binary, { env: target.env, signal }),
+      input.target.laneId,
+      totalTimeoutMs
+    ).then((outcome) => {
+      if (typeof outcome !== 'string') {
+        return outcome
+      }
+      if (input.shouldExecute?.() === false) {
+        return CANCELED_GENERATION_RESULT
+      }
+      const remainingTimeoutMs = totalTimeoutMs - (Date.now() - ensureStartedAt)
+      if (remainingTimeoutMs <= 0) {
+        return {
+          success: false as const,
+          ...textGenerationFailure('timedOut', { seconds: totalTimeoutMs / 1000 })
+        }
+      }
+      const execution = launch(input.plan, remainingTimeoutMs)
+      return input.shouldExecute
+        ? execution.result.finally(() => execution.processClosed)
+        : execution.result
+    })
+  }
   const prepare = (): LocalProcessExecution<InternalTextGenerationResult> => {
     const result = Promise.withResolvers<InternalTextGenerationResult>()
     const canceled = new AbortController()

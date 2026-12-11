@@ -29,6 +29,7 @@ import {
   ensureJcodeRuntimeDir,
   JCODE_RUNTIME_DIR_ENV_KEY
 } from '../../../../shared/agent-launch/startup/jcode-runtime-dir'
+import { ensureReclaudeDaemonForPtyCommand } from '../../../claude/reclaude/reclaude-claude-compat'
 
 export async function prepareRuntimePtySpawn(
   ctx: RuntimePtySpawnState
@@ -112,6 +113,9 @@ export async function prepareRuntimePtySpawn(
     ctx.isClaudeLaunch && ctx.deps.prepareClaudeAuth
       ? await ctx.deps.prepareClaudeAuth(ctx.codexSelectionTarget)
       : null
+  if (!ctx.preAdoptedStablePane && !ctx.expectedWslDistro && !args.connectionId) {
+    await ensureReclaudeDaemonForPtyCommand(args.command, ctx.deps.getSettings?.(), args.env)
+  }
 
   ctx.shouldPersistHostSessionBinding = args.persistHostSessionBinding === true
   if (ctx.shouldPersistHostSessionBinding) {

@@ -1,3 +1,6 @@
+import { extractAgentLaunchCommand } from '../../../shared/agent-launch/startup/agent-command-line-intent'
+import { extractLeadingEnvAssignments } from '../../../shared/shell/launch/command-environment'
+
 const RECLAUDE_CLAUDE_BIN_RE = /^rec(?:laude)?(?:\.(?:exe|cmd|bat))?$/i
 
 function basenameCrossPlatform(rawPath: string | undefined | null): string {
@@ -19,7 +22,7 @@ export function isReclaudeClaudeBinary(programOrPath: string | undefined | null)
   return base.length > 0 && RECLAUDE_CLAUDE_BIN_RE.test(base)
 }
 
-function scanCommandTokens(raw: string): string[] {
+function scanCommandTokens(raw: string, platform: NodeJS.Platform = process.platform): string[] {
   const tokens: string[] = []
   let i = 0
   while (i < raw.length) {
@@ -33,11 +36,26 @@ function scanCommandTokens(raw: string): string[] {
     let quote: '"' | "'" | null = null
     while (i < raw.length) {
       const ch = raw[i]!
-      if (quote) {
-        if (ch === '\\' && i + 1 < raw.length && (raw[i + 1] === quote || raw[i + 1] === '\\')) {
+      if (quote === "'") {
+        // Single quotes are strictly literal across POSIX and PowerShell.
+        if (ch === "'") {
+          quote = null
+        } else {
+          value += ch
+        }
+        i += 1
+        continue
+      }
+      if (quote === '"') {
+        // Keep backslashes literal on Windows so UNC/quoted paths (e.g. \\server\share\rec.exe) survive.
+        if (
+          ch === '\\' &&
+          i + 1 < raw.length &&
+          (raw[i + 1] === '"' || (platform !== 'win32' && raw[i + 1] === '\\'))
+        ) {
           value += raw[i + 1]!
           i += 2
-        } else if (ch === quote) {
+        } else if (ch === '"') {
           quote = null
           i += 1
         } else {
@@ -52,7 +70,12 @@ function scanCommandTokens(raw: string): string[] {
       if (ch === '"' || ch === "'") {
         quote = ch
         i += 1
-      } else if (ch === '\\' && i + 1 < raw.length && /\s|["']/.test(raw[i + 1]!)) {
+      } else if (
+        platform !== 'win32' &&
+        ch === '\\' &&
+        i + 1 < raw.length &&
+        /\s|["']/.test(raw[i + 1]!)
+      ) {
         value += raw[i + 1]!
         i += 2
       } else {
@@ -67,6 +90,46 @@ function scanCommandTokens(raw: string): string[] {
   return tokens
 }
 
+/** Split compound shell command lines on unquoted `&&`, `||`, `;`, or newlines. */
+function splitShellSegments(raw: string): string[] {
+  const segments: string[] = []
+  let start = 0
+  let quote: '"' | "'" | null = null
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null
+      }
+      continue
+    }
+    if (quote === '"') {
+      if (ch === '\\' && i + 1 < raw.length && raw[i + 1] === '"') {
+        i += 1
+      } else if (ch === '"') {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      continue
+    }
+    if (ch === ';' || ch === '\n' || ch === '\r') {
+      segments.push(raw.slice(start, i))
+      start = i + 1
+      continue
+    }
+    if ((ch === '&' && raw[i + 1] === '&') || (ch === '|' && raw[i + 1] === '|')) {
+      segments.push(raw.slice(start, i))
+      i += 1
+      start = i + 1
+    }
+  }
+  segments.push(raw.slice(start))
+  return segments
+}
+
 export type ReclaudeClaudeArgsSplit = {
   orgId?: string
   orgArgs: string[]
@@ -74,29 +137,37 @@ export type ReclaudeClaudeArgsSplit = {
   remainingArgs: string[]
 }
 
-/** Extract `--org <id>` / `--org=<id>` and normalize leading `cli` so flags forward to Claude Code. */
+/** Reclaude requires `[--org <id>] cli` before Claude Code flags. */
 export function splitReclaudeClaudeArgs(args: readonly string[]): ReclaudeClaudeArgsSplit {
   const remainingArgs: string[] = []
   let orgId: string | undefined
+  let pastDoubleDash = false
   for (let index = 0; index < args.length; index += 1) {
     const token = args[index]!
-    if (remainingArgs.length === 0 && token === 'cli') {
-      continue
-    }
-    if (token === '--org') {
-      const next = args[index + 1]
-      if (next && next.trim().length > 0 && !next.startsWith('-')) {
-        orgId = next.trim()
-        index += 1
+    if (!pastDoubleDash) {
+      if (token === '--') {
+        pastDoubleDash = true
+        remainingArgs.push(token)
+        continue
       }
-      continue
-    }
-    if (token.startsWith('--org=')) {
-      const extracted = token.slice('--org='.length).trim()
-      if (extracted.length > 0) {
-        orgId = extracted
+      if (remainingArgs.length === 0 && token === 'cli') {
+        continue
       }
-      continue
+      if (token === '--org') {
+        const next = args[index + 1]
+        if (next && next.trim().length > 0 && !next.startsWith('-')) {
+          orgId = next.trim()
+          index += 1
+          continue
+        }
+      }
+      if (token.startsWith('--org=')) {
+        const extracted = token.slice('--org='.length).trim()
+        if (extracted.length > 0) {
+          orgId = extracted
+          continue
+        }
+      }
     }
     remainingArgs.push(token)
   }
@@ -120,18 +191,104 @@ export function rewriteReclaudeClaudePrefixArgs(
   return [...split.prefixArgs, ...split.remainingArgs]
 }
 
-export function parseReclaudeCommandOverride(commandOverride: string | undefined | null): {
+export function rewriteReclaudeGenerationArgs<T>(
+  programOrPath: string | undefined | null,
+  args: readonly T[]
+): (T | string)[] {
+  if (!isReclaudeClaudeBinary(programOrPath)) {
+    return [...args]
+  }
+  const remaining: T[] = []
+  let orgId: string | undefined
+  let pastDoubleDash = false
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index]!
+    if (typeof token !== 'string' || pastDoubleDash) {
+      remaining.push(token)
+      continue
+    }
+    if (token === '--') {
+      pastDoubleDash = true
+      remaining.push(token)
+      continue
+    }
+    if (remaining.length === 0 && token === 'cli') {
+      continue
+    }
+    if (token === '--org') {
+      const next = args[index + 1]
+      if (typeof next === 'string' && next.trim().length > 0 && !next.startsWith('-')) {
+        orgId = next.trim()
+        index += 1
+        continue
+      }
+    }
+    if (token.startsWith('--org=')) {
+      const extracted = token.slice('--org='.length).trim()
+      if (extracted.length > 0) {
+        orgId = extracted
+        continue
+      }
+    }
+    remaining.push(token)
+  }
+  return [...(orgId ? ['--org', orgId] : []), 'cli', ...remaining]
+}
+
+export type ParsedReclaudeCommand = {
   isReclaude: boolean
+  program?: string
   orgId?: string
-} {
+  env?: Record<string, string>
+}
+
+function parseSingleCommandSegment(
+  segment: string,
+  platform: NodeJS.Platform
+): ParsedReclaudeCommand {
+  const cleaned = extractAgentLaunchCommand(segment).trim()
+  if (!cleaned) {
+    return { isReclaude: false }
+  }
+  const tokens = scanCommandTokens(cleaned, platform)
+  const { env, rest } = extractLeadingEnvAssignments(tokens)
+  const program = rest[0]
+  if (!program || !isReclaudeClaudeBinary(program)) {
+    return { isReclaude: false }
+  }
+  const { orgId } = splitReclaudeClaudeArgs(rest.slice(1))
+  return {
+    isReclaude: true,
+    program,
+    ...(orgId ? { orgId } : {}),
+    ...(env ? { env } : {})
+  }
+}
+
+export function parseReclaudeCommandOverride(
+  commandOverride: string | undefined | null,
+  platform: NodeJS.Platform = process.platform
+): ParsedReclaudeCommand {
   const raw = commandOverride?.trim()
   if (!raw) {
     return { isReclaude: false }
   }
-  const tokens = scanCommandTokens(raw)
-  if (!isReclaudeClaudeBinary(tokens[0])) {
+  return parseSingleCommandSegment(raw, platform)
+}
+
+export function extractReclaudeFromShellCommand(
+  command: string | undefined | null,
+  platform: NodeJS.Platform = process.platform
+): ParsedReclaudeCommand {
+  const raw = command?.trim()
+  if (!raw) {
     return { isReclaude: false }
   }
-  const { orgId } = splitReclaudeClaudeArgs(tokens.slice(1))
-  return { isReclaude: true, ...(orgId ? { orgId } : {}) }
+  for (const segment of splitShellSegments(raw)) {
+    const parsed = parseSingleCommandSegment(segment, platform)
+    if (parsed.isReclaude) {
+      return parsed
+    }
+  }
+  return { isReclaude: false }
 }

@@ -27,6 +27,7 @@ import { runCancelableLocalGeneration } from './execution/source-control-generat
 import { runOpenCodeTextTask } from '../opencode/text-tasks/opencode-text-task'
 import { cleanAgentAnswer, emptyResultFailure } from './failures/source-control-agent-failure'
 import { runRemoteSourceControlPlan } from './execution/source-control-remote-generation'
+import { rewriteReclaudeGenerationArgs } from '../claude/reclaude/reclaude-claude-compat'
 import type {
   CommitMessageGenerationTarget,
   InternalTextGenerationResult,
@@ -93,10 +94,14 @@ export async function runGenerationRequest(input: {
   }
   const remainingTimeoutMs =
     lookupElapsedMs > 0 ? SOURCE_CONTROL_GENERATION_TIMEOUT_MS - lookupElapsedMs : undefined
-  const localPlan = (result: Extract<typeof planned, { ok: true }>) =>
-    input.target.kind === 'local'
-      ? { ...result.plan, args: result.localArgs, binary: managedBinary ?? result.plan.binary }
-      : result.plan
+  const localPlan = (result: Extract<typeof planned, { ok: true }>) => {
+    const binary =
+      input.target.kind === 'local' ? (managedBinary ?? result.plan.binary) : result.plan.binary
+    const rawArgs = input.target.kind === 'local' ? result.localArgs : result.plan.args
+    const args =
+      input.params.agentId === 'claude' ? rewriteReclaudeGenerationArgs(binary, rawArgs) : rawArgs
+    return { ...result.plan, binary, args }
+  }
   const plainPlan = (plan: CommitMessagePlan<GenerationArgument>): CommitMessagePlan => ({
     ...plan,
     args: plan.args.map(generationArgumentText)

@@ -34,6 +34,7 @@ import {
   type CodexModelListDiscovery
 } from './codex-model-list-discovery'
 import { claudeLoginRenewalDue } from '../../claude-accounts/runtime-auth/claude-login-renewal-due'
+import { ensureReclaudeDaemonWithTimeout } from '../../claude/reclaude/reclaude-claude-compat'
 import { killSourceControlAgentProcess } from '../execution/source-control-agent-termination'
 import type {
   DiscoverCommitMessageModelsResult,
@@ -96,12 +97,12 @@ export async function discoverModelsLocal(
     input.options.wslDistro ? 'linux' : process.platform
   )
   // A listing that renews the login can exit before saving it; pickers keep their saved list.
-  if (
-    input.agentId === 'claude' &&
-    !input.options.wslDistro &&
-    (await claudeLoginRenewalDue(env ?? process.env))
-  ) {
-    return { success: false, error: 'Claude models are listed again after its sign-in renews.' }
+  if (input.agentId === 'claude' && !input.options.wslDistro) {
+    if (await claudeLoginRenewalDue(env ?? process.env)) {
+      return { success: false, error: 'Claude models are listed again after its sign-in renews.' }
+    }
+    const claudeBinary = probe.binary ?? planned.plan.binary
+    await ensureReclaudeDaemonWithTimeout(claudeBinary, env, SOURCE_CONTROL_GENERATION_TIMEOUT_MS)
   }
   const attempt = await runClaudeBackgroundAttempts({
     agentId: input.agentId,

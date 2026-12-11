@@ -11,6 +11,7 @@ import { resolvePtySpawnStartupTarget } from '../host-env/spawn-startup-target'
 import type { PtyIpcSpawnState } from './spawn-state'
 import { localPtySpawnCwd } from '../host-env/spawn-cwd'
 import { getConnectionExecutionHostId } from '../../../../shared/execution-host/execution-host'
+import { ensureReclaudeDaemonForPtyCommand } from '../../../claude/reclaude/reclaude-claude-compat'
 
 export async function preparePtyIpcSpawnPreflight(ctx: PtyIpcSpawnState): Promise<void> {
   const args = ctx.args
@@ -123,5 +124,8 @@ export async function preparePtyIpcSpawnPreflight(ctx: PtyIpcSpawnState): Promis
     ctx.isClaudeLaunch && ctx.deps.prepareClaudeAuth
       ? await ctx.deps.prepareClaudeAuth(ctx.codexSelectionTarget)
       : null
+  if (!ctx.preAdoptedStablePane && !ctx.expectedWslDistro && !args.connectionId) {
+    await ensureReclaudeDaemonForPtyCommand(args.command, ctx.deps.getSettings?.(), args.env)
+  }
   ctx.spawnTiming.mark('auth')
 }

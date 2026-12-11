@@ -6,6 +6,7 @@ import type { CommitMessagePlan } from '../../../shared/source-control/ai/genera
 import { planAgentBinary } from '../../../shared/agent-launch/startup/agent-command-plan'
 import type { AgentModelProbeSpec } from '../../../shared/agent-session/options/model-catalog/agent-model-probe-spec'
 import { formatAgentCliFailureMessage } from '../failures/source-control-agent-failure'
+import { rewriteReclaudeClaudePrefixArgs } from '../../claude/reclaude/reclaude-claude-compat'
 import type { DiscoverCommitMessageModelsResult } from '../source-control-text-generation-types'
 
 export function staticModelDiscoveryResult(
@@ -99,17 +100,21 @@ export function planModelDiscovery(
   if (!command.ok) {
     return command
   }
+  const prefixArgs =
+    spec.id === 'claude'
+      ? rewriteReclaudeClaudePrefixArgs(command.binary, command.prefixArgs)
+      : command.prefixArgs
   const args =
     'listing' in modelDiscovery
       ? CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS
       : spec.id === 'claude'
-        ? buildClaudeModelListArgs(strictMcp, command.prefixArgs)
+        ? buildClaudeModelListArgs(strictMcp, prefixArgs)
         : modelDiscovery.args
   return {
     ok: true,
     plan: {
       binary: command.binary,
-      args: [...command.prefixArgs, ...args],
+      args: [...prefixArgs, ...args],
       stdinPayload: 'stdinPayload' in modelDiscovery ? (modelDiscovery.stdinPayload ?? null) : null,
       label: spec.label,
       ...(command.env ? { env: command.env } : {})

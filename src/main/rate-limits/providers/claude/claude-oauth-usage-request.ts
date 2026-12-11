@@ -14,6 +14,8 @@ import { mapClaudeUsageWindow, type ClaudeUsageWindowInput } from './claude-usag
 import { abortedClaudeRateLimitResult } from './claude-usage-result'
 import { readClaudeSettingsExtraCaCerts, readClaudeSettingsProxy } from './claude-settings-proxy'
 import { fetchHttpsThroughProxyWithExtraCa } from './claude-extra-ca-fetch'
+import { resolveLiveReclaudeProxyUrl } from '../../../claude/reclaude/reclaude-claude-compat'
+import { isLoopbackProxyUrl } from '../../../claude/reclaude/reclaude-daemon-state'
 import type { NetworkProxySettings } from '../../../../shared/network/network-proxy'
 import {
   mapClaudeExtraUsage,
@@ -109,6 +111,15 @@ const FAILED_PROXY_BACKOFF_MS = 60_000
 const MAX_FAILED_PROXY_ENTRIES = 64
 const failedAccountProxyBackoff = new Map<string, { until: number; message: string }>()
 
+export function clearFailedLoopbackClaudeProxyBackoff(): void {
+  for (const key of failedAccountProxyBackoff.keys()) {
+    const proxyUrl = key.split('\0')[0] ?? ''
+    if (isLoopbackProxyUrl(proxyUrl)) {
+      failedAccountProxyBackoff.delete(key)
+    }
+  }
+}
+
 function recordFailedAccountProxy(proxyUrl: string, error: unknown, now: number): void {
   const message = error instanceof Error ? error.message : String(error)
   if (
@@ -160,7 +171,14 @@ export async function requestClaudeOAuthEndpoint(
       )
     }
     const isPost = options.method === 'POST'
-    const proxyKey = `${accountProxy.httpProxyUrl}\0${accountProxy.httpProxyBypassRules}`
+    const resolvedProxyUrl =
+      useExtraCaTunnel && extraCaCertsPath
+        ? await resolveLiveReclaudeProxyUrl(accountProxy.httpProxyUrl, extraCaCertsPath, signal)
+        : accountProxy.httpProxyUrl
+    if (signal?.aborted || options.shouldAbortBeforeSend?.()) {
+      throw new DOMException('Request aborted before send', 'AbortError')
+    }
+    const proxyKey = `${resolvedProxyUrl}\0${accountProxy.httpProxyBypassRules}`
     const failed = !isPost ? failedAccountProxyBackoff.get(proxyKey) : undefined
     if (failed && failed.until > Date.now()) {
       throw new Error(failed.message)
@@ -173,7 +191,7 @@ export async function requestClaudeOAuthEndpoint(
       const response =
         useExtraCaTunnel && extraCaCertsPath
           ? await fetchHttpsThroughProxyWithExtraCa(
-              accountProxy.httpProxyUrl,
+              resolvedProxyUrl,
               extraCaCertsPath,
               url,
               requestInit

@@ -8,7 +8,10 @@ import {
   type ClaudeOAuthCredentialReadResult,
   resolveClaudeOAuthCredentialReadOptions
 } from './claude-oauth-credentials'
-import { fetchClaudeOAuthUsage } from './claude-oauth-usage-request'
+import {
+  clearFailedLoopbackClaudeProxyBackoff,
+  fetchClaudeOAuthUsage
+} from './claude-oauth-usage-request'
 import { fetchClaudeResetGrants } from './claude-reset-grants'
 import { summarizeClaudeResetCredits } from '../../../../shared/agent-usage/rate-limits/claude-reset-grants'
 import { classifyClaudeOAuthUsageError } from './claude-usage-error-classification'
@@ -58,6 +61,13 @@ async function readActiveClaudeRateLimits(
   ) {
     const router = getClaudeProfileRouter()
     if (router) {
+      const daemonStatus = await router.ensureReclaudeDaemon?.(options?.signal)
+      if (options?.signal?.aborted) {
+        return abortedClaudeRateLimitResult()
+      }
+      if (daemonStatus === 'started') {
+        clearFailedLoopbackClaudeProxyBackoff()
+      }
       const refreshedHome = await router.resolveSystemDefaultHomeAsync()
       if (authPreparation && refreshedHome !== authPreparation.configDir) {
         authPreparation = { ...authPreparation, configDir: refreshedHome }

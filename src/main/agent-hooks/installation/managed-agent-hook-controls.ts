@@ -14,6 +14,10 @@ import {
   isAgentStatusHooksEnabledForAgent
 } from '../../../shared/agent-hook-listener/configuration/agent-status-hooks-setting'
 import { probeClaudeCliVersion } from '../../claude/cli-capabilities/claude-hook-event-versions'
+import {
+  isReclaudeClaudeBinary,
+  parseReclaudeCommandOverride
+} from '../../claude/reclaude/reclaude-claude-compat'
 import { detectLocalManagedAgentCliPresence } from './local-agent-cli-presence'
 import {
   MANAGED_AGENT_HOOK_ASYNC_REMOVERS,
@@ -193,7 +197,19 @@ export async function installManagedAgentHooks(
     }
     const cliVersion =
       agent === 'claude' && presence.executablePath
-        ? await probeClaudeCliVersion(presence.executablePath)
+        ? await probeClaudeCliVersion(
+            presence.executablePath,
+            isReclaudeClaudeBinary(presence.executablePath)
+              ? {
+                  prefixArgs: (() => {
+                    const orgId = parseReclaudeCommandOverride(
+                      settings?.agentCmdOverrides?.claude
+                    ).orgId
+                    return orgId ? ['--org', orgId, 'cli'] : ['cli']
+                  })()
+                }
+              : undefined
+          )
         : null
     results.push(
       await runInstaller(entry, options.onInstallError, {

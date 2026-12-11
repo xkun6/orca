@@ -39,6 +39,10 @@ import {
 } from './bot-tools-home'
 import { readBotToolCredentialsReader } from './bot-tool-credentials-async'
 import { lostBotToolLoginProblems, lostBotToolLogins } from './tool-oauth/bot-tool-lost-login'
+import {
+  ensureReclaudeDaemonRunning,
+  isReclaudeClaudeBinary
+} from '../claude/reclaude/reclaude-claude-compat'
 
 export { hasBotToolsCli, type BotToolsCli, type BotToolsFolder, type BotToolsHome }
 
@@ -47,13 +51,23 @@ const CLI_TIMEOUT_MS = 60_000
 const cliEnv = (cli: BotToolsCli): Record<string, string> =>
   cli.agent === 'codex' && cli.accountHome ? { ...cli.env, CODEX_HOME: cli.accountHome } : cli.env
 
-export function runBotToolsCli(cli: BotToolsCli, args: readonly string[], cwd = cli.folder) {
+export async function runBotToolsCli(cli: BotToolsCli, args: readonly string[], cwd = cli.folder) {
+  const env = cliEnv(cli)
+  let remainingTimeoutMs = CLI_TIMEOUT_MS
+  if (isReclaudeClaudeBinary(cli.command)) {
+    const startedAt = Date.now()
+    await ensureReclaudeDaemonRunning(cli.command, {
+      env,
+      signal: AbortSignal.timeout(CLI_TIMEOUT_MS)
+    })
+    remainingTimeoutMs = Math.max(1, CLI_TIMEOUT_MS - (Date.now() - startedAt))
+  }
   return runProcess({
     program: cli.command,
     args: [...cli.prefixArgs, ...args],
     cwd,
-    env: cliEnv(cli),
-    timeoutMs: CLI_TIMEOUT_MS
+    env,
+    timeoutMs: remainingTimeoutMs
   })
 }
 

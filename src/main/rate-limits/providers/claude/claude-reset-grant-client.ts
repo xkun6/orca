@@ -229,6 +229,12 @@ export async function executeClaudeResetGrant(args: {
   if (!credentials.token || !organizationUuid) {
     return { outcome: 'authError' }
   }
+  if (auth.provenance === 'system') {
+    await getClaudeProfileRouter()?.ensureReclaudeDaemon?.(args.signal)
+    if (args.signal.aborted || staleOffer()) {
+      return { outcome: 'staleOffer' }
+    }
+  }
   const outcome = await claimClaudeResetGrant({
     token: credentials.token,
     organizationUuid,

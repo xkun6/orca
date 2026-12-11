@@ -13,6 +13,11 @@ import { withLostProviderOutcome } from '../../provider-process/provider-process
 import { agentSessionFailureFact } from '../../../shared/agent-session/failures/agent-session-failure'
 import { agentSessionFailureWords } from '../../../shared/agent-session/failures/agent-session-failure-words'
 import { recoverHiddenProbeCwd } from '../../lib/hidden-probe-cwd'
+import {
+  ensureReclaudeDaemonRunning,
+  isReclaudeClaudeBinary
+} from '../../claude/reclaude/reclaude-claude-compat'
+import { overlayEnvironmentVariables } from '../../../shared/shell/launch/environment-overlay'
 
 // Allow cold network-backed listings; timed-out pickers retain their existing catalog.
 export const AGENT_MODEL_CATALOG_PROBE_TIMEOUT_MS = 15_000
@@ -93,9 +98,31 @@ async function runAgentModelCatalogListingOnce(
   launch: AgentModelCatalogListingLaunch,
   options: AgentModelCatalogRunnerOptions
 ): Promise<{ ok: true; output: string } | { ok: false; error: unknown; spawnError?: Error }> {
-  const timeoutMs =
+  let timeoutMs =
     options.timeoutMs === undefined ? AGENT_MODEL_CATALOG_PROBE_TIMEOUT_MS : options.timeoutMs
   throwIfStopped(options.signal, launch.command)
+  if (isReclaudeClaudeBinary(launch.command)) {
+    const platform = options.platform ?? process.platform
+    const ensureEnv = launch.env
+      ? overlayEnvironmentVariables(options.inheritedEnv ?? process.env, launch.env, platform)
+      : options.inheritedEnv
+    const startedAt = Date.now()
+    const ensureSignal =
+      timeoutMs === null
+        ? options.signal
+        : options.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs)
+    await ensureReclaudeDaemonRunning(launch.command, {
+      env: ensureEnv,
+      platform,
+      signal: ensureSignal
+    })
+    throwIfStopped(options.signal, launch.command)
+    if (timeoutMs !== null) {
+      timeoutMs = Math.max(1, timeoutMs - (Date.now() - startedAt))
+    }
+  }
   const managed = spawnManagedProviderProcess(launch, {
     site: options.site,
     // Request EOF completes input without requesting process shutdown.

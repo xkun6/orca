@@ -1,40 +1,47 @@
 import type { Dirent } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import { readUserClaudeConfigDir } from '../../claude-accounts/profiles/claude-profile-paths'
+import { overlayEnvironmentVariables } from '../../../shared/shell/launch/environment-overlay'
 import {
+  extractReclaudeFromShellCommand,
   isReclaudeClaudeBinary,
   parseReclaudeCommandOverride,
   splitReclaudeClaudeArgs
 } from './reclaude-claude-args'
+import {
+  awaitWithSignal,
+  ensureReclaudeDaemonRunning,
+  ensureReclaudeDaemonRunningForCommandOverride,
+  resolveReclaudeDataDir,
+  type ReclaudeDaemonEnsureStatus
+} from './reclaude-daemon'
+import { readEnvValue, reclaudeDataDirKey } from './reclaude-daemon-state'
 
 export {
   isReclaudeClaudeBinary,
   parseReclaudeCommandOverride,
   rewriteReclaudeClaudePrefixArgs,
+  rewriteReclaudeGenerationArgs,
   splitReclaudeClaudeArgs,
   type ReclaudeClaudeArgsSplit
 } from './reclaude-claude-args'
+export {
+  ensureReclaudeDaemonRunning,
+  ensureReclaudeDaemonRunningForCommandOverride,
+  ensureReclaudeDaemonWithTimeout,
+  resolveLiveReclaudeProxyUrl,
+  resolveReclaudeDataDir,
+  type ReclaudeDaemonEnsureStatus
+} from './reclaude-daemon'
 
 const CACHE_TTL_MS = 5_000
+const PTY_DAEMON_ENSURE_TIMEOUT_MS = 4_000
 const configDirCache = new Map<string, { value: string | undefined; expiresAt: number }>()
 const inFlightResolutions = new Map<string, Promise<string | undefined>>()
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-export function resolveReclaudeDataDir(
-  userHome?: string,
-  env: NodeJS.ProcessEnv = process.env
-): string {
-  const explicitDataDir = env.RECLAUDE_DATA_DIR?.trim()
-  if (explicitDataDir) {
-    return path.resolve(explicitDataDir)
-  }
-  const resolvedHome = userHome?.trim() || env.USERPROFILE?.trim() || env.HOME?.trim() || homedir()
-  return path.join(resolvedHome, '.rec')
 }
 
 type DiskBinding = { deviceId: number; orgId?: string | number; accountDir: string }
@@ -118,7 +125,7 @@ async function resolveBindingConfigDirAsync(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<string | undefined> {
   const dataDir = resolveReclaudeDataDir(userHome, env)
-  const cacheKey = `${dataDir}\0${orgId ?? ''}`
+  const cacheKey = `${reclaudeDataDirKey(dataDir)}\0${orgId ?? ''}`
   const existing = inFlightResolutions.get(cacheKey)
   if (existing) {
     return existing
@@ -139,7 +146,13 @@ export async function resolveReclaudeClaudeConfigDirAsync(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<string | undefined> {
   const parsed = parseReclaudeCommandOverride(commandOverride)
-  return parsed.isReclaude ? resolveBindingConfigDirAsync(parsed.orgId, userHome, env) : undefined
+  if (!parsed.isReclaude) {
+    return undefined
+  }
+  const mergedEnv = parsed.env
+    ? overlayEnvironmentVariables(env, parsed.env, process.platform)
+    : env
+  return resolveBindingConfigDirAsync(parsed.orgId, userHome, mergedEnv)
 }
 
 export async function resolveReclaudeClaudeConfigDirFromProgramAndArgsAsync(
@@ -163,11 +176,14 @@ export function getCachedReclaudeClaudeConfigDir(
   if (!parsed.isReclaude) {
     return undefined
   }
-  const dataDir = resolveReclaudeDataDir(userHome, env)
-  const cacheKey = `${dataDir}\0${parsed.orgId ?? ''}`
+  const mergedEnv = parsed.env
+    ? overlayEnvironmentVariables(env, parsed.env, process.platform)
+    : env
+  const dataDir = resolveReclaudeDataDir(userHome, mergedEnv)
+  const cacheKey = `${reclaudeDataDirKey(dataDir)}\0${parsed.orgId ?? ''}`
   const cached = configDirCache.get(cacheKey)
   if (!cached || cached.expiresAt <= Date.now()) {
-    void resolveBindingConfigDirAsync(parsed.orgId, userHome, env)
+    void resolveBindingConfigDirAsync(parsed.orgId, userHome, mergedEnv)
   }
   return cached?.value
 }
@@ -177,15 +193,24 @@ type ClaudeRouterOverrideSettings = {
   agentDefaultEnv?: { claude?: Record<string, string> }
 }
 
+function effectiveReclaudeEnv(
+  env: NodeJS.ProcessEnv,
+  settings: ClaudeRouterOverrideSettings
+): NodeJS.ProcessEnv {
+  const overlay = settings.agentDefaultEnv?.claude
+  return overlay ? overlayEnvironmentVariables(env, overlay, process.platform) : env
+}
+
 export function resolveEffectiveClaudeUserConfigDir(
   env: NodeJS.ProcessEnv,
   settings: ClaudeRouterOverrideSettings,
   userHome: string
 ): string | undefined {
+  const mergedEnv = effectiveReclaudeEnv(env, settings)
   return (
     readUserClaudeConfigDir(env) ||
-    settings.agentDefaultEnv?.claude?.CLAUDE_CONFIG_DIR?.trim() ||
-    getCachedReclaudeClaudeConfigDir(settings.agentCmdOverrides?.claude, userHome, env)
+    readEnvValue(settings.agentDefaultEnv?.claude, 'CLAUDE_CONFIG_DIR')?.trim() ||
+    getCachedReclaudeClaudeConfigDir(settings.agentCmdOverrides?.claude, userHome, mergedEnv)
   )
 }
 
@@ -194,12 +219,63 @@ export async function refreshEffectiveReclaudeConfigDir(
   settings: ClaudeRouterOverrideSettings,
   userHome: string
 ): Promise<void> {
-  if (readUserClaudeConfigDir(env) || settings.agentDefaultEnv?.claude?.CLAUDE_CONFIG_DIR?.trim()) {
+  if (
+    readUserClaudeConfigDir(env) ||
+    readEnvValue(settings.agentDefaultEnv?.claude, 'CLAUDE_CONFIG_DIR')?.trim()
+  ) {
     return
   }
   await resolveReclaudeClaudeConfigDirAsync(
     settings.agentCmdOverrides?.claude,
     userHome,
-    env
+    effectiveReclaudeEnv(env, settings)
   ).catch(() => {})
+}
+
+export async function ensureEffectiveReclaudeDaemon(
+  loadEnv: () => Promise<NodeJS.ProcessEnv>,
+  settings: ClaudeRouterOverrideSettings,
+  userHome: string,
+  signal?: AbortSignal
+): Promise<ReclaudeDaemonEnsureStatus> {
+  const override = settings.agentCmdOverrides?.claude
+  if (!parseReclaudeCommandOverride(override).isReclaude) {
+    return 'not-reclaude'
+  }
+  const env = await awaitWithSignal(loadEnv(), signal, null)
+  if (!env || signal?.aborted) {
+    return 'failed'
+  }
+  return ensureReclaudeDaemonRunningForCommandOverride(override, {
+    userHome,
+    env: effectiveReclaudeEnv(env, settings),
+    signal
+  })
+}
+
+export function ensureReclaudeDaemonForPtyCommand(
+  command: string | undefined,
+  settings: ClaudeRouterOverrideSettings | null | undefined,
+  envOverlay?: NodeJS.ProcessEnv
+): Promise<ReclaudeDaemonEnsureStatus> {
+  const configured = parseReclaudeCommandOverride(settings?.agentCmdOverrides?.claude)
+  if (!command || !configured.isReclaude) {
+    return Promise.resolve('not-reclaude')
+  }
+  const extracted = extractReclaudeFromShellCommand(command)
+  if (!extracted.isReclaude || !extracted.program) {
+    return Promise.resolve('not-reclaude')
+  }
+  // PTY `args.env` is a sparse overlay; always preserve `process.env` as the base.
+  const baseEnv = settings ? effectiveReclaudeEnv(process.env, settings) : process.env
+  const withOverlay = envOverlay
+    ? overlayEnvironmentVariables(baseEnv, envOverlay, process.platform)
+    : baseEnv
+  const mergedEnv = extracted.env
+    ? overlayEnvironmentVariables(withOverlay, extracted.env, process.platform)
+    : withOverlay
+  return ensureReclaudeDaemonRunning(extracted.program, {
+    env: mergedEnv,
+    signal: AbortSignal.timeout(PTY_DAEMON_ENSURE_TIMEOUT_MS)
+  })
 }

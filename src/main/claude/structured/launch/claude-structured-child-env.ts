@@ -121,7 +121,7 @@ export async function claudeChildEnvAsync(
     const reclaudeConfigDir = await resolveReclaudeClaudeConfigDirFromProgramAndArgsAsync(
       sources.configuredProgram ?? sources.command,
       sources.prefixArgs,
-      env.HOME ?? env.USERPROFILE,
+      undefined,
       env
     )
     if (reclaudeConfigDir) {

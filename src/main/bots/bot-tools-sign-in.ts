@@ -21,6 +21,10 @@ import {
   type BotToolsHome
 } from './bot-tools-host'
 import { claudeSignInFolder } from './bot-tools-claude-sign-in-folder'
+import {
+  ensureReclaudeDaemonRunning,
+  isReclaudeClaudeBinary
+} from '../claude/reclaude/reclaude-claude-compat'
 import { cliWithLaunchTools } from './bot-launch-tools'
 import { advanceBotToolsEpoch } from './bot-tools-revision'
 
@@ -238,6 +242,12 @@ async function claudeLogin(
   const helper = join(dir, 'browser')
   if (capture) {
     await writeFile(helper, LINK_HELPER, { mode: 0o700 })
+  }
+  if (isReclaudeClaudeBinary(cli.command)) {
+    await ensureReclaudeDaemonRunning(cli.command, {
+      env: cli.env,
+      signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS)
+    })
   }
   const { spawnUnifiedPty } = await import('../pty/rust-pty-host/pty-backend')
   const child = await spawnUnifiedPty(cli.command, [...cli.prefixArgs, 'mcp', 'login', name], {

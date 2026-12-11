@@ -17,6 +17,7 @@ import {
   claudeMcpServersDelivery,
   learnClaudeMcpServersDeliveryRefusal
 } from '../claude/structured/launch/claude-structured-launch-flags'
+import { ensureReclaudeDaemonRunning } from '../claude/reclaude/reclaude-claude-compat'
 
 /** Why the bot's tools are off when its owner's organization refuses --mcp-config. */
 const REFUSED_BY_MANAGED_SETTINGS =
@@ -50,6 +51,8 @@ export async function claudeBotToolProblems(
     }
   }
   // A check let go of while its launch was prepared starts no CLI.
+  signal?.throwIfAborted()
+  await ensureReclaudeDaemonRunning(cli.command, { env: cli.env, signal })
   signal?.throwIfAborted()
   // A CLI that refuses the servers' delivery is remembered, so the next check sends them on argv.
   const connection = await openClaudeStreamJsonConnection(launch, {

@@ -6,6 +6,7 @@ import { setMainHttpClient } from '../../../network/http-client'
 import { PROXY_ENVIRONMENT_KEYS } from '../../../../shared/network/network-proxy'
 import type { ClaudeRateLimitFetchOptions } from './claude-usage-fetch-options'
 import { fetchActiveClaudeRateLimits } from './claude-active-usage-fetch'
+import { clearFailedLoopbackClaudeProxyBackoff } from './claude-oauth-usage-request'
 
 vi.mock('./claude-oauth-credentials', () => ({
   readClaudeOAuthCredentials: async () => ({ token: 'token', source: 'credentials-file' }),
@@ -44,6 +45,7 @@ afterEach(() => {
   setPlatform(realPlatform)
   vi.unstubAllEnvs()
   setMainHttpClient(null)
+  clearFailedLoopbackClaudeProxyBackoff()
   rmSync(configDir, { recursive: true, force: true })
 })
 
@@ -180,4 +182,56 @@ it('fails closed without calling the app-wide route when the settings proxy is d
 
 it('keeps WSL accounts on the app-wide path', async () => {
   expect(await routedProxies({}, { runtime: 'wsl' })).toEqual([])
+})
+
+it('clears only loopback proxy backoff entries while preserving remote proxy backoff', async () => {
+  const remoteDir = mkdtempSync(join(tmpdir(), 'orca-claude-remote-proxy-'))
+  try {
+    writeSettings(join(configDir, 'settings.json'), { HTTPS_PROXY: 'http://127.0.0.1:7899' })
+    writeSettings(join(remoteDir, 'settings.json'), { HTTPS_PROXY: 'http://10.0.0.5:3128' })
+    let loopbackAlive = false
+    const proxiedFetch = vi.fn(async (proxy: { httpProxyUrl: string }) => {
+      if (proxy.httpProxyUrl === 'http://127.0.0.1:7899' && loopbackAlive) {
+        return Response.json({ five_hour: { utilization: 19 } })
+      }
+      throw new TypeError('net::ERR_PROXY_CONNECTION_FAILED')
+    })
+    setMainHttpClient({
+      fetch: vi.fn(async () => Response.json({ five_hour: { utilization: 19 } })),
+      fetchThroughProxy: proxiedFetch,
+      proxySession: () => null
+    })
+    await expect(
+      fetchActiveClaudeRateLimits({
+        includeResetGrants: false,
+        authPreparation: { configDir, envPatch: {}, provenance: 'system' }
+      })
+    ).resolves.toMatchObject({ status: 'error' })
+    await expect(
+      fetchActiveClaudeRateLimits({
+        includeResetGrants: false,
+        authPreparation: { configDir: remoteDir, envPatch: {}, provenance: 'profile:corp' }
+      })
+    ).resolves.toMatchObject({ status: 'error' })
+    expect(proxiedFetch).toHaveBeenCalledTimes(2)
+
+    // Clearing loopback backoff allows the revived loopback proxy to recover without touching corp proxy backoff.
+    loopbackAlive = true
+    clearFailedLoopbackClaudeProxyBackoff()
+    await expect(
+      fetchActiveClaudeRateLimits({
+        includeResetGrants: false,
+        authPreparation: { configDir, envPatch: {}, provenance: 'system' }
+      })
+    ).resolves.toMatchObject({ status: 'ok' })
+    await expect(
+      fetchActiveClaudeRateLimits({
+        includeResetGrants: false,
+        authPreparation: { configDir: remoteDir, envPatch: {}, provenance: 'profile:corp' }
+      })
+    ).resolves.toMatchObject({ status: 'error' })
+    expect(proxiedFetch).toHaveBeenCalledTimes(3)
+  } finally {
+    rmSync(remoteDir, { recursive: true, force: true })
+  }
 })

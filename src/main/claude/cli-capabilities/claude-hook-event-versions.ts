@@ -4,6 +4,10 @@ import {
 } from '../../../shared/app-lifecycle/identity/app-version'
 import { runProcess } from '@orca/process-host'
 import path from 'node:path'
+import {
+  ensureReclaudeDaemonRunning,
+  isReclaudeClaudeBinary
+} from '../reclaude/reclaude-claude-compat'
 
 // Unknown hook events make older CLIs reject all settings, including user hooks.
 // Floors come from packed enums in __fixtures__/claude-hook-event-enums.json.
@@ -116,8 +120,8 @@ export function claudeNextJoinsCompactedRequest(version: string | null | undefin
 export async function probeClaudeCliVersion(
   executablePath: string,
   launch?: {
-    cwd: string
-    env: Record<string, string>
+    cwd?: string
+    env?: Record<string, string>
     timeoutMs?: number
     prefixArgs?: readonly string[]
   }
@@ -126,19 +130,31 @@ export async function probeClaudeCliVersion(
     const pathKey = process.platform === 'win32' && process.env.Path !== undefined ? 'Path' : 'PATH'
     const executableDir = path.dirname(executablePath)
     const inheritedPath = process.env[pathKey]
+    const probeEnv = launch?.env ?? {
+      ...process.env,
+      [pathKey]: inheritedPath ? `${executableDir}${path.delimiter}${inheritedPath}` : executableDir
+    }
+    const totalTimeoutMs = launch?.timeoutMs ?? 5_000
+    let remainingTimeoutMs = totalTimeoutMs
+    if (isReclaudeClaudeBinary(executablePath)) {
+      const startedAt = Date.now()
+      await ensureReclaudeDaemonRunning(executablePath, {
+        env: probeEnv,
+        signal: AbortSignal.timeout(totalTimeoutMs)
+      })
+      remainingTimeoutMs = totalTimeoutMs - (Date.now() - startedAt)
+      if (remainingTimeoutMs <= 0) {
+        return null
+      }
+    }
     const result = await runProcess({
       program: executablePath,
       args: [...(launch?.prefixArgs ?? []), '--version'],
       terminationBarrier: true,
       // Keep the sibling runtime on PATH for version-manager shims using /usr/bin/env node.
-      env: launch?.env ?? {
-        ...process.env,
-        [pathKey]: inheritedPath
-          ? `${executableDir}${path.delimiter}${inheritedPath}`
-          : executableDir
-      },
-      ...(launch ? { cwd: launch.cwd } : {}),
-      timeoutMs: launch?.timeoutMs ?? 5_000,
+      env: probeEnv,
+      ...(launch?.cwd ? { cwd: launch.cwd } : {}),
+      timeoutMs: remainingTimeoutMs,
       maxOutputBytes: 4_096
     })
     return result.code === 0
