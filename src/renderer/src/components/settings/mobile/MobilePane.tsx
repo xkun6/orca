@@ -30,11 +30,12 @@ import { usePairingOfferExpiry } from '../../mobile/use-pairing-offer-expiry'
 import { useMobileRelayMintRecovery } from '../../mobile/use-mobile-relay-status'
 import { MOBILE_SETTING_ANCHORS, shouldOpenMobilePairingAddress } from './mobile-pane-search'
 import { copyMobileRelayDiagnostics } from './mobile-relay-diagnostics'
+import { appStoreActions } from '@/store/actions'
 
 export function MobilePane(): React.JSX.Element {
   const t = useTranslate()
   const autoRestoreFitMs = useAppStore((s) => s.settings?.mobileAutoRestoreFitMs ?? null)
-  const updateSettings = useAppStore((s) => s.updateSettings)
+  const updateSettings = appStoreActions.updateSettings
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
   const [qrSize, setQrSize] = useState<number | null>(null)
   const [pairingUrl, setPairingUrl] = useState<string | null>(null)
@@ -219,12 +220,11 @@ export function MobilePane(): React.JSX.Element {
             void useAppStore.getState().fetchOrcaProfileAuthStatus()
           } else {
             setRelayMintFailure(null)
-            // Prefer host-provided guidance across all unavailable paths.
             toast.error(
               result.guidance ??
                 translate(
-                  'auto.components.settings.MobilePane.cb9067c1c1',
-                  'WebSocket transport is not running'
+                  'auto.components.settings.MobilePane.e3c427e020',
+                  'Failed to generate QR code'
                 )
             )
           }

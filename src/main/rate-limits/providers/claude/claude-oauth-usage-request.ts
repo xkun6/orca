@@ -154,7 +154,9 @@ export async function requestClaudeOAuthEndpoint(
     ? await Promise.all([
         readClaudeSettingsProxy(
           account.configDir,
-          client.fetchThroughProxy ? account.networkProxySettings : undefined
+          client.appliesConfiguredProxy !== false && client.fetchThroughProxy
+            ? account.networkProxySettings
+            : undefined
         ),
         readClaudeSettingsExtraCaCerts(account.configDir)
       ])

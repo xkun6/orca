@@ -112,7 +112,8 @@ async function readActiveClaudeRateLimits(
         return makeClaudeUsageResult('error', CLAUDE_NON_SUBSCRIPTION_USAGE_MESSAGE, {
           ...metadata,
           failureKind: 'usage-unavailable',
-          attemptedSources: []
+          attemptedSources: [],
+          apiKeyBilling: true
         })
       }
     }

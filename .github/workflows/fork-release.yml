@@ -220,17 +220,18 @@ jobs:
           ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.ref }}
           ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
 
-      - name: Verify Windows artifacts
+      - name: Bridge update manifest and verify Windows artifacts
         shell: bash
         run: |
           set -euo pipefail
-          for required in orca-windows-setup.exe orca-windows-setup.exe.blockmap latest.yml; do
+          cp dist/latest.yml dist/stable.yml
+          for required in orca-windows-setup.exe orca-windows-setup.exe.blockmap latest.yml stable.yml; do
             if [ ! -s "dist/$required" ]; then
               echo "::error::Missing or empty Windows artifact: dist/$required"
               exit 1
             fi
           done
-          ls -lh dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml
+          ls -lh dist/orca-windows-setup.exe dist/orca-windows-setup.exe.blockmap dist/latest.yml dist/stable.yml
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v7
@@ -240,6 +241,7 @@ jobs:
             dist/orca-windows-setup.exe
             dist/orca-windows-setup.exe.blockmap
             dist/latest.yml
+            dist/stable.yml
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
