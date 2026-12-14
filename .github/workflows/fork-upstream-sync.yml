@@ -150,73 +150,6 @@ jobs:
             echo "- Nothing to do."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Merge upstream release into main
-        id: merge
-        if: steps.resolve.outputs.action == 'merge'
-        shell: bash
-        env:
-          UPSTREAM_TAG: ${{ steps.resolve.outputs.upstream_tag }}
-          UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
-        run: |
-          set -euo pipefail
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          merge_base="$(git merge-base HEAD "$UPSTREAM_SHA" || true)"
-          {
-            echo "## Fork Custom Commits (since merge-base ${merge_base:-unknown})"
-            if [ -n "$merge_base" ]; then
-              git log --oneline -n 50 "${merge_base}..HEAD" || true
-              echo ""
-              echo "## Fork Custom Changed Files"
-              git diff --stat "${merge_base}..HEAD" || true
-            fi
-          } > "$RUNNER_TEMP/fork-context.txt"
-
-          fork_touched_root_pkg="false"
-          fork_touched_mobile_pkg="false"
-          if [ -n "$merge_base" ]; then
-            if git diff --name-only "${merge_base}..HEAD" | grep -qx 'package.json'; then
-              fork_touched_root_pkg="true"
-            fi
-            if git diff --name-only "${merge_base}..HEAD" | grep -qx 'mobile/package.json'; then
-              fork_touched_mobile_pkg="true"
-            fi
-          fi
-
-          set +e
-          git merge --no-commit --no-ff "refs/upstream-tags/${UPSTREAM_TAG}" > "$RUNNER_TEMP/git-merge.log" 2>&1
-          merge_exit=$?
-          set -e
-          cat "$RUNNER_TEMP/git-merge.log"
-
-          # Auto-resolve lockfile-only conflicts when the fork did not touch the corresponding package.json.
-          if git ls-files -u -- pnpm-lock.yaml | grep -q . && [ "$fork_touched_root_pkg" = "false" ]; then
-            echo "Auto-resolving pnpm-lock.yaml from upstream (root package.json unchanged in fork)"
-            git checkout --theirs -- pnpm-lock.yaml
-            git add pnpm-lock.yaml
-          fi
-          if git ls-files -u -- mobile/pnpm-lock.yaml | grep -q . && [ "$fork_touched_mobile_pkg" = "false" ]; then
-            echo "Auto-resolving mobile/pnpm-lock.yaml from upstream (mobile/package.json unchanged in fork)"
-            git checkout --theirs -- mobile/pnpm-lock.yaml
-            git add mobile/pnpm-lock.yaml
-          fi
-
-          remaining_conflicts="$(git ls-files -u | awk '{print $4}' | sort -u || true)"
-          if [ -n "$remaining_conflicts" ]; then
-            has_conflicts="true"
-            echo "Remaining conflicted files:"
-            echo "$remaining_conflicts"
-          elif [ "$merge_exit" -ne 0 ]; then
-            # Merge returned non-zero because of lockfile conflicts that were auto-resolved above.
-            has_conflicts="false"
-          else
-            has_conflicts="false"
-          fi
-
-          echo "has_conflicts=${has_conflicts}" >> "$GITHUB_OUTPUT"
-
       - name: Setup pnpm
         if: steps.resolve.outputs.action == 'merge'
         uses: pnpm/setup@v2
@@ -234,68 +167,19 @@ jobs:
             pnpm-lock.yaml
             mobile/pnpm-lock.yaml
 
-      - name: Install dependencies (when package.json is valid)
+      - name: Install dependencies
         if: steps.resolve.outputs.action == 'merge'
         shell: bash
         run: |
           set -euo pipefail
-          if ! node -e "JSON.parse(require('node:fs').readFileSync('package.json','utf8'))" 2>/dev/null; then
-            echo "package.json currently has conflict markers; deferring pnpm install until Codex resolves conflicts."
-            exit 0
-          fi
           if ! pnpm install --frozen-lockfile; then
             echo "Frozen lockfile install failed; retrying without --frozen-lockfile"
             pnpm install --no-frozen-lockfile
           fi
 
-      - name: Pre-Codex verification (skip AI if merge is already clean and green)
-        id: precheck
-        if: steps.resolve.outputs.action == 'merge'
-        shell: bash
-        env:
-          UPSTREAM_VERSION: ${{ steps.resolve.outputs.upstream_version }}
-        run: |
-          set -euo pipefail
-
-          if [ "${{ steps.merge.outputs.has_conflicts }}" = "true" ]; then
-            echo "passed=false" >> "$GITHUB_OUTPUT"
-            echo "Merge has unresolved conflicts; invoking Codex." > "$RUNNER_TEMP/verify-failure.log"
-            exit 0
-          fi
-
-          set +e
-          {
-            echo "=== Check conflict markers ==="
-            git diff --check
-            echo "=== Verify package.json version ==="
-            node -e "const v = JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version; if (v !== process.env.UPSTREAM_VERSION) { console.error('Expected version ' + process.env.UPSTREAM_VERSION + ', got ' + v); process.exit(1) }"
-            echo "=== Verify fork MAIN_RELEASE_REPO ==="
-            node -e "const s = require('node:fs').readFileSync('src/shared/updater/release-channel.ts','utf8'); if (!s.includes(\"'\" + process.env.GITHUB_REPOSITORY + \"'\")) { console.error('MAIN_RELEASE_REPO does not match ' + process.env.GITHUB_REPOSITORY); process.exit(1) }"
-            echo "=== Run typecheck ==="
-            pnpm run typecheck
-            echo "=== Run fork invariant unit tests ==="
-            pnpm exec vitest run --config config/vitest.config.ts \
-              src/shared/updater/release-channel.test.ts \
-              src/main/updater/releases/updater-release-feed-fetch.test.ts \
-              src/main/updater/releases/updater-daemon-protocol-guard.test.ts \
-              src/main/orca-profiles/cloud-auth/profile-cloud-auth-config.test.ts \
-              src/main/claude/reclaude/reclaude-claude-compat.test.ts
-          } > "$RUNNER_TEMP/verify-failure.log" 2>&1
-          status=$?
-          set -e
-
-          if [ "$status" -eq 0 ]; then
-            echo "Pre-Codex verification passed cleanly!"
-            echo "passed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Pre-Codex verification failed (exit $status); will invoke Codex to repair."
-            tail -n 120 "$RUNNER_TEMP/verify-failure.log"
-            echo "passed=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Resolve conflicts and fix build with Codex CLI (DeepSeek Responses API)
+      - name: Merge upstream and resolve conflicts with Codex CLI (DeepSeek Responses API)
         id: codex
-        if: steps.resolve.outputs.action == 'merge' && steps.precheck.outputs.passed != 'true'
+        if: steps.resolve.outputs.action == 'merge'
         shell: bash
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -304,6 +188,7 @@ jobs:
           DEEPSEEK_MODEL_SECRET: ${{ secrets.DEEPSEEK_MODEL }}
           DEEPSEEK_MODEL_VAR: ${{ vars.DEEPSEEK_MODEL }}
           UPSTREAM_TAG: ${{ steps.resolve.outputs.upstream_tag }}
+          UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
           UPSTREAM_VERSION: ${{ steps.resolve.outputs.upstream_version }}
         run: |
           set -euo pipefail
@@ -312,6 +197,20 @@ jobs:
             echo "::error::Missing secret DEEPSEEK_API_KEY. Configure it in Settings -> Secrets and variables -> Actions."
             exit 1
           fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          merge_base="$(git merge-base HEAD "$UPSTREAM_SHA" || true)"
+          {
+            echo "## Fork Custom Commits (since merge-base ${merge_base:-unknown})"
+            if [ -n "$merge_base" ]; then
+              git log --oneline -n 50 "${merge_base}..HEAD" || true
+              echo ""
+              echo "## Fork Custom Changed Files"
+              git diff --stat "${merge_base}..HEAD" || true
+            fi
+          } > "$RUNNER_TEMP/fork-context.txt"
 
           raw_base_url="${DEEPSEEK_BASE_URL_SECRET:-${DEEPSEEK_BASE_URL_VAR:-https://api.deepseek.com/v1}}"
           # Codex appends /responses automatically; normalize trailing slash or /responses suffix.
@@ -337,18 +236,17 @@ jobs:
           env_key = "DEEPSEEK_API_KEY"
           EOF
 
-          conflicts="$(git ls-files -u | awk '{print $4}' | sort -u || true)"
-          verify_tail="$(tail -n 180 "$RUNNER_TEMP/verify-failure.log" || true)"
           fork_context="$(cat "$RUNNER_TEMP/fork-context.txt" || true)"
 
           cat > "$RUNNER_TEMP/codex-prompt.md" <<EOF
-          You are merging upstream release \`${UPSTREAM_REPO}@${UPSTREAM_TAG}\` (version \`${UPSTREAM_VERSION}\`) into fork \`${GITHUB_REPOSITORY}\` (\`main\` branch).
-          A \`git merge --no-commit --no-ff\` is currently in progress in this working tree.
+          You are merging upstream release \`${UPSTREAM_REPO}@${UPSTREAM_TAG}\` (commit \`${UPSTREAM_SHA}\`, version \`${UPSTREAM_VERSION}\`) into fork \`${GITHUB_REPOSITORY}\` (\`main\` branch).
+          The working tree is currently clean on \`main\` with dependencies installed, and the upstream tag is fetched at \`refs/upstream-tags/${UPSTREAM_TAG}\`.
 
           ## Goals
-          1. Resolve ALL git merge conflicts cleanly, preserving BOTH upstream's new changes/fixes AND all of this fork's custom features.
-          2. Fix any semantic conflicts, broken imports, TypeScript type errors, or updater test failures introduced by merging upstream into the fork.
-          3. Keep all fork invariants intact:
+          1. Run \`git merge --no-commit --no-ff "refs/upstream-tags/${UPSTREAM_TAG}"\` yourself and keep the merge uncommitted so \`MERGE_HEAD\` remains \`${UPSTREAM_SHA}\`.
+          2. Resolve ALL git merge conflicts cleanly, preserving BOTH upstream's new changes/fixes AND all of this fork's custom features. If lockfiles (\`pnpm-lock.yaml\`, \`mobile/pnpm-lock.yaml\`) conflict, take upstream's lockfile when the corresponding \`package.json\` has no fork dependency changes, or regenerate with \`pnpm install --no-frozen-lockfile\`.
+          3. Fix any semantic conflicts, broken imports, TypeScript type errors, or updater test failures introduced by merging upstream into the fork.
+          4. Keep all fork invariants intact:
              - \`src/shared/updater/release-channel.ts\` MUST keep \`MAIN_RELEASE_REPO = '${GITHUB_REPOSITORY}'\`.
              - \`config/dev-app-update.yml\` and \`config/electron-builder.config.cjs\` MUST keep publishing to this fork (\`${GITHUB_REPOSITORY}\`) and keep unsigned Windows auto-update support (\`verifyUpdateCodeSignature: false\`, no SignPath \`publisherName\`).
              - \`mobile/src/app-update/github-release-update-source.ts\` MUST keep reading \`MAIN_RELEASE_REPO\`.
@@ -357,26 +255,17 @@ jobs:
              - Reclaude (\`rec\` / \`reclaude\`) Claude compatibility and OAuth quota proxy CA support (\`src/main/claude/reclaude/reclaude-claude-compat.ts\`, \`claude-extra-ca-fetch.ts\`) MUST remain intact.
              - \`.github/workflows/fork-upstream-sync.yml\` and \`.github/workflows/fork-release.yml\` MUST remain intact.
              - \`package.json\` version MUST equal \`${UPSTREAM_VERSION}\`.
-          4. If \`package.json\` changed or \`pnpm-lock.yaml\` needs updating, run \`pnpm install --no-frozen-lockfile\`.
-          5. Before finishing, run and ensure all of these pass:
+          5. If \`package.json\` changed or \`pnpm-lock.yaml\` needs updating, run \`pnpm install --no-frozen-lockfile\`.
+          6. Before finishing, run and ensure all of these pass:
+             - \`git rev-parse --verify MERGE_HEAD\` (must equal \`${UPSTREAM_SHA}\`)
              - \`git ls-files -u\` (must be empty)
              - \`git diff --check\`
              - \`pnpm run typecheck\`
              - \`pnpm exec vitest run --config config/vitest.config.ts src/shared/updater/release-channel.test.ts src/main/updater/releases/updater-release-feed-fetch.test.ts src/main/updater/releases/updater-daemon-protocol-guard.test.ts src/main/orca-profiles/cloud-auth/profile-cloud-auth-config.test.ts src/main/claude/reclaude/reclaude-claude-compat.test.ts\`
-          6. Do NOT run \`git commit\`, \`git push\`, or \`git tag\`. The CI workflow will verify and commit after you finish.
-          7. End with a concise Markdown summary of every conflict resolved and fix applied.
+          7. Do NOT run \`git commit\`, \`git push\`, or \`git tag\`. The CI workflow will verify and commit after you finish.
+          8. End with a concise Markdown summary of every conflict resolved and fix applied.
 
           ${fork_context}
-
-          ## Currently Conflicted Files
-          \`\`\`
-          ${conflicts:-<none>}
-          \`\`\`
-
-          ## Last Verification Output
-          \`\`\`
-          ${verify_tail}
-          \`\`\`
           EOF
 
           set +e
@@ -397,17 +286,24 @@ jobs:
         if: steps.resolve.outputs.action == 'merge'
         shell: bash
         env:
+          UPSTREAM_SHA: ${{ steps.resolve.outputs.upstream_sha }}
           UPSTREAM_VERSION: ${{ steps.resolve.outputs.upstream_version }}
         run: |
           set -euo pipefail
 
-          if [ "${{ steps.precheck.outputs.passed }}" = "true" ]; then
-            echo "passed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
           set +e
           {
+            echo "=== Verify upstream commit is merged ==="
+            merge_head="$(git rev-parse --verify MERGE_HEAD 2>/dev/null || true)"
+            if [ "$merge_head" = "$UPSTREAM_SHA" ]; then
+              echo "Verified active merge with MERGE_HEAD=${merge_head}"
+            elif git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD; then
+              echo "Verified upstream commit ${UPSTREAM_SHA} is already an ancestor of HEAD"
+            else
+              echo "Upstream commit ${UPSTREAM_SHA} is neither MERGE_HEAD nor an ancestor of HEAD!"
+              exit 1
+            fi
+
             echo "=== Check unmerged paths ==="
             unmerged="$(git ls-files -u)"
             if [ -n "$unmerged" ]; then
@@ -465,7 +361,7 @@ jobs:
           UPSTREAM_VERSION: ${{ steps.resolve.outputs.upstream_version }}
           VERIFY_PASSED: ${{ steps.verify.outputs.passed }}
           DRY_RUN: ${{ inputs.dry_run }}
-          CODEX_RAN: ${{ steps.precheck.outputs.passed != 'true' && steps.resolve.outputs.action == 'merge' }}
+          CODEX_RAN: ${{ steps.resolve.outputs.action == 'merge' }}
         run: |
           set -euo pipefail
 
@@ -501,19 +397,21 @@ jobs:
             fi
 
             git add -A
-            commit_msg="$RUNNER_TEMP/commit-msg.txt"
-            {
-              echo "chore(sync): merge upstream ${UPSTREAM_TAG}"
-              echo ""
-              echo "Merged upstream release ${UPSTREAM_REPO}@${UPSTREAM_TAG} into ${GITHUB_REPOSITORY}."
-              if [ -s "$RUNNER_TEMP/codex-summary.md" ]; then
+            if [ -f "$(git rev-parse --git-path MERGE_HEAD)" ] || ! git diff --cached --quiet; then
+              commit_msg="$RUNNER_TEMP/commit-msg.txt"
+              {
+                echo "chore(sync): merge upstream ${UPSTREAM_TAG}"
                 echo ""
-                echo "Codex resolution summary:"
-                head -c 4000 "$RUNNER_TEMP/codex-summary.md"
-              fi
-            } > "$commit_msg"
+                echo "Merged upstream release ${UPSTREAM_REPO}@${UPSTREAM_TAG} into ${GITHUB_REPOSITORY}."
+                if [ -s "$RUNNER_TEMP/codex-summary.md" ]; then
+                  echo ""
+                  echo "Codex resolution summary:"
+                  head -c 4000 "$RUNNER_TEMP/codex-summary.md"
+                fi
+              } > "$commit_msg"
 
-            HUSKY=0 git commit -F "$commit_msg"
+              HUSKY=0 git commit -F "$commit_msg"
+            fi
             head_sha="$(git rev-parse HEAD)"
 
             if ! git push origin "HEAD:main"; then
@@ -550,8 +448,8 @@ jobs:
           fi
 
           rescue_branch="sync/upstream-${UPSTREAM_TAG}"
-          git checkout -B "$rescue_branch"
           git add -A
+          git checkout -B "$rescue_branch"
           HUSKY=0 git commit --allow-empty -m "wip(sync): merge upstream ${UPSTREAM_TAG} (needs manual review)"
 
           if ! git push --force origin "HEAD:refs/heads/${rescue_branch}"; then
