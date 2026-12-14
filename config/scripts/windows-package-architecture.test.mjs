@@ -17,7 +17,8 @@ function loadBuilderConfigWithEnv(overrides) {
     'ORCA_WIN_ADHOC',
     'ORCA_HOURLY_BUILD_VERSION',
     'ORCA_ADHOC_BUILD_VERSION',
-    'ORCA_WINDOWS_ARM64_BUILD'
+    'ORCA_WINDOWS_ARM64_BUILD',
+    'ORCA_RELEASE_OWNER'
   ]) {
     saved.set(key, process.env[key])
     delete process.env[key]
@@ -69,8 +70,12 @@ describe('Windows package architecture', () => {
     expect(customEnv.ELECTRON_BUILDER_7Z_FILTER).toBe('BCJ')
   })
 
-  it('configures dual bridge publisherName for release builds and omits it on unsigned dev channels', () => {
-    const releaseConfig = loadBuilderConfigWithEnv({})
+  it('configures dual bridge publisherName for official releases and omits it on unsigned fork/dev builds', () => {
+    const forkReleaseConfig = loadBuilderConfigWithEnv({})
+    expect(forkReleaseConfig.win.signtoolOptions.publisherName).toBeUndefined()
+    expect(forkReleaseConfig.win.verifyUpdateCodeSignature).toBe(false)
+
+    const releaseConfig = loadBuilderConfigWithEnv({ ORCA_RELEASE_OWNER: 'stablyai' })
     expect(releaseConfig.win.signtoolOptions.publisherName).toEqual([
       'SignPath Foundation',
       'Lovecast Inc. d/b/a Stably AI'
