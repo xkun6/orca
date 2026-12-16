@@ -4469,7 +4469,6 @@
       "projectHostSetupOptions": {
         "locationNotSet": "Project location not set",
         "hostLocalGitProject": "No matched Git remote for this project",
-        "hostLocalFolderProject": "Folder projects can't link to other hosts",
         "pendingNotSetUp": "Project tracked on this host but not set up",
         "pendingSettingUp": "Project setup is in progress",
         "pendingError": "Project setup needs attention",
@@ -4783,7 +4782,7 @@
         "linearTitle": "Linear",
         "linearDescription": "How Linear works in Orca, setup checklist, agent skill, and example prompts.",
         "pluginsTitle": "Plugins",
-        "pluginsDescription": "Install and manage Orca plugins (Alpha).",
+        "pluginsDescription": "Install and manage Orca plugins.",
         "tasksDescription": "Connect providers, install the Linear skill, and choose what appears in Tasks.",
         "artifactsTitle": "Artifacts",
         "artifactsDescription": "Share HTML and Markdown files with your team and manage their public links.",
@@ -5830,6 +5829,9 @@
         "closeAsCompleted": "Close as completed",
         "closeAsNotPlanned": "Close as not planned",
         "closeAsDuplicate": "Close as duplicate",
+        "issueStateCompleted": "Completed",
+        "issueStateNotPlanned": "Not planned",
+        "issueStateDuplicate": "Duplicate",
         "duplicateIssueMissing": "Enter an issue number in this repository.",
         "duplicateIssueNotInteger": "Use a whole issue number.",
         "duplicateIssueNotPositive": "Use a positive issue number.",
@@ -5866,6 +5868,8 @@
         "linearModeHasWorktree": "Has Workspace",
         "linearModeHasWorktreeTooltip": "Linear tickets linked to an Orca workspace",
         "linearEmptyHasWorktree": "No Linear tickets are linked to an Orca workspace yet. Start work from a Linear issue to see it here.",
+        "linearDueDate": "Due {{date}}",
+        "linearOverdue": "Overdue · {{date}}",
         "linearOpenAttachedWorkspace": "Open workspace attached to {{value0}}",
         "linearWorktreesColumn": "Workspaces",
         "jiraBoardEmptyColumn": "No issues",
@@ -6325,7 +6329,6 @@
                 "c377a4f06a": "Search",
                 "c392c749a6": "REST API",
                 "bb227706a6": "REST",
-                "budget_scope_prefix": "Budget scope",
                 "remainingOfLimitResetsIn": "{{remaining}} of {{limit}} left · resets in {{reset}}"
               }
             }
@@ -7173,7 +7176,9 @@
                   "097a982ee0": "Loading files...",
                   "90eb94dc48": "Enter an http:// or https:// URL.",
                   "queryTooLarge": "Search text is too large.",
-                  "absolutePathRemoteBlocked": "Absolute paths require a local workspace."
+                  "absolutePathRemoteBlocked": "Absolute paths require a local workspace.",
+                  "checkingDomain": "Checking domain...",
+                  "domainLookupFailed": "Could not verify domain. Enter an http:// or https:// URL."
                 }
               },
               "menu": {
@@ -14426,8 +14431,6 @@
               "cards": {
                 "c90f2ef419": "Re-check",
                 "dd3529015d": "Disconnect {{value0}}",
-                "8b2408a8e5": "Jira is connected for this runtime. Re-check if the connected site list looks stale.",
-                "8c20e76308": "Each connected Jira site has one token stored by the active runtime.",
                 "c24e56c532": "Test",
                 "3e7c10d286": "Testing...",
                 "a2c0015fb8": "Verified",
@@ -14435,16 +14438,11 @@
                 "60996beda6": "Add Jira site",
                 "7ca5ffffdb": "Browse, create, and start work from Jira Cloud issues.",
                 "a1093a06c7": "Checking Jira access before showing setup actions.",
-                "cef18762a2": "Add access with a Personal API key from your Linear settings. Full-access keys can see every team the key owner can reach.",
-                "6224fe9d34": "Each connected Linear workspace has one key stored by the active runtime. Full-access keys can cover all teams the key owner can access; restricted keys can be replaced any time.",
                 "1a12e33fe5": "Add Linear access",
                 "622c224082": "Add workspace access",
                 "eae4a9f16b": "Add Linear access to browse and link issues.",
                 "fe9231215b": "Checking Linear access before showing setup actions.",
                 "disconnect_all": "Disconnect",
-                "account_scope_prefix": "Account scope",
-                "2d60ec7921": "Connect a Jira Cloud site with an API token, or a self-hosted Jira with a personal access token or username and password. Credentials are sent to the selected remote runtime and stored there with runtime-supported encryption.",
-                "977e360b71": "Connect a Jira Cloud site with an API token, or a self-hosted Jira with a personal access token or username and password. Credentials are stored locally and encrypted when local runtime storage supports it.",
                 "statusConnected": "Connected",
                 "statusNotConnected": "Not connected",
                 "linearTokenName": "Your Linear API token",
@@ -14511,12 +14509,8 @@
         },
         "providerAccountScope": {
           "remoteServer": "Remote server: {{value0}}",
-          "remoteServerRateLimit": "{{value0}} API budget is fetched from the CLI on this remote server. Choose another host in the Host menu at the top of Settings to see its budget.",
-          "localRateLimit": "{{value0}} API budget is fetched from the CLI on this desktop client. Choose a server in the Host menu at the top of Settings to see its budget.",
           "remoteServerCredentialsDefaultHost": "Credentials and account checks for this provider are owned by this remote server. To use another host, change the default host in Settings > Remote Orca Servers.",
-          "localCredentialsDefaultHost": "Credentials and account checks for this provider are owned by this desktop client. To use a server, change the default host in Settings > Remote Orca Servers.",
-          "remoteServerIntegration": "This account is saved on this remote server, and changes here are made there. Choose another host in the Host menu at the top of Settings.",
-          "localIntegration": "This account is saved on this desktop client. Choose a server in the Host menu at the top of Settings to see its account."
+          "localCredentialsDefaultHost": "Credentials and account checks for this provider are owned by this desktop client. To use a server, change the default host in Settings > Remote Orca Servers."
         },
         "settingOwnership": {
           "clientDefault": "Client default",
@@ -14793,10 +14787,8 @@
                   "installed": "Installed",
                   "notInstalled": "Not installed",
                   "recheck": "Re-check",
-                  "description": "Let agents read and edit Linear tasks. Full guided setup (connect + skill + visibility) is under Settings → Task Sources.",
                   "copyFailed": "Failed to copy command.",
                   "copyCommand": "Copy command",
-                  "installedDescription": "Agent skill installed. To update it, run:",
                   "copiedCommand": "Copied command."
                 }
               },
@@ -15145,7 +15137,6 @@
           "settingsUpdateFailed": "Could not save plugin settings.",
           "install": "Install plugin",
           "title": "Plugins",
-          "alpha": "Alpha",
           "description": "Themes, languages, commands, and more.",
           "logsFailed": "Could not load plugin logs.",
           "rollbackFailed": "Couldn't roll back this plugin.",
@@ -15191,7 +15182,7 @@
         "plugins": {
           "search": {
             "title": "Plugins",
-            "description": "Install and manage Orca plugins (Alpha).",
+            "description": "Install and manage Orca plugins.",
             "install": "install plugin",
             "permissions": "plugin permissions",
             "logs": "plugin logs",
@@ -16207,16 +16198,12 @@
           "sources": "Catalog sources…"
         },
         "PluginManager": {
-          "verified": "verified",
-          "unverified": "unverified",
           "catalogLoading": "Catalog",
           "catalogFailedTitle": "Couldn’t load the plugin catalog.",
           "catalogFailedBody": "Your installed plugins keep working.",
           "retry": "Retry",
-          "sourceFailedTitle": "Couldn’t load this catalog.",
           "sourceFailedBody": "Your installed plugins keep working.",
           "sources": "Sources…",
-          "sourceStaleTitle": "Couldn’t refresh this catalog.",
           "sourceStaleBody": "Showing the copy from {{value0}}.",
           "shownOf": "{{value0}} of {{value1}}",
           "installed": "Installed",
@@ -16231,7 +16218,11 @@
           "updateAll": "Update all…",
           "notFromCatalog": "not from a catalog",
           "allInstalledTitle": "Every catalog plugin is installed",
-          "showInstalled": "Show installed plugins"
+          "showInstalled": "Show installed plugins",
+          "namedSourceFailedTitle": "Couldn’t load {{value0}}.",
+          "namedSourceStaleTitle": "Couldn’t refresh {{value0}}.",
+          "results": "Results",
+          "allPlugins": "All plugins"
         },
         "PluginDetailPage": {
           "bundled": "Bundled with Orca",
@@ -16530,9 +16521,6 @@
           "inUse": "In use",
           "useName": "Use {{value0}}",
           "use": "Use"
-        },
-        "PluginsAlphaNotice": {
-          "body": "The plugin interface may change. Expect nuances."
         },
         "PluginStatus": {
           "needsReview": "Needs review",
@@ -17716,7 +17704,14 @@
             "aiVaultSessionHistory": "Agents",
             "folderWorkspaces": "Attached worktrees",
             "parentPrChecks": "PR Checks",
-            "creatingWorkspace": "Available when the workspace is ready"
+            "creatingWorkspace": "Available when the workspace is ready",
+            "explorer": "Explorer",
+            "sourceControl": "Source Control",
+            "checks": "Checks",
+            "ports": "Ports",
+            "vault": "AI Vault",
+            "workspaces": "Workspaces",
+            "prChecks": "PR Checks"
           },
           "right": {
             "panel": {
@@ -18989,7 +18984,6 @@
                 "14e144f7a7": "GitLab API Budget",
                 "0a891e8935": "REST API",
                 "953f7c6062": "This GitLab host did not return rate-limit headers.",
-                "budget_scope_prefix": "Budget scope",
                 "resetUnknown": "unknown",
                 "remainingOfLimit": "{{remaining}} of {{limit}} left, resets in {{reset}}"
               }
@@ -20504,7 +20498,10 @@
           },
           "diffCommentZoneCard": {
             "noteAlreadySent": "Note already sent"
-          }
+          },
+          "displacedFailedSubmit": "Failed to save comment on line {{line}}",
+          "restoreDraft": "Restore",
+          "discardDraft": "Discard"
         }
       },
       "dictation": {
@@ -22110,10 +22107,7 @@
           "clearSearch": "Clear search",
           "notInstalled": "Not installed"
         },
-        "PluginListGroup": {
-          "showAll": "Show {{value0}} more",
-          "showAllTotal": "Show all {{value0}} plugins"
-        },
+        "PluginListGroup": {},
         "PluginListRow": {
           "official": "Official"
         }
@@ -22153,6 +22147,7 @@
       "BrowserPane": {
         "streamConnectionLost": "Lost connection to the remote server.",
         "streamConnectionUnreachable": "Cannot reach the remote server.",
+        "streamBrowserConnectionLost": "Lost connection to the remote browser.",
         "streamBrowserUnavailable": "The remote browser is unavailable. Check its setup on the server.",
         "streamRestartFailed": "Failed to restart remote browser stream.",
         "streamCapabilityUnsupported": "The selected runtime does not support remote browser streaming."
@@ -22595,13 +22590,24 @@
         "PluginCatalogHighlights": {
           "justNow": "just now",
           "added": "Added {{value0}}",
-          "featured": "Featured",
-          "featuredDetail": "most installed, one per category",
-          "newlyAdded": "Newly added",
-          "newlyAddedDetail": "across your catalogs"
+          "seeAll": "See all",
+          "popular": "Popular",
+          "topThemes": "Top themes",
+          "seeAllLabel": "See all: {{value0}}",
+          "popularDetail": "most installed tools",
+          "topThemesDetail": "themes and icons",
+          "newThisWeek": "New this week"
         },
         "PluginsPage": {
           "close": "Close plugins"
+        },
+        "PluginBrowseAll": {
+          "sortLabel": "Sort plugins",
+          "sortPopular": "Most installed",
+          "sortNewest": "Newest",
+          "sortName": "Name",
+          "showMore": "Show more · {{value0}} left",
+          "showEverything": "All plugins"
         }
       },
       "agent-workspace-trust-decision": {
@@ -23511,6 +23517,11 @@
         "retryUpload": "Retry upload",
         "uploadFailed": "Upload failed",
         "uploadStalled": "Upload stalled — check your connection and retry",
+        "uploadTooLarge": "{{name}} is too large (max {{limit}})",
+        "uploadMissing": "{{name}} can't be found",
+        "uploadUnreadable": "Can't read {{name}}",
+        "uploadOldHost": "{{host}} can't receive files. Update Orca on it.",
+        "uploadMoreNotAttached": "{{count}} more files weren't attached",
         "uploadingLabel": "Uploading",
         "waitingForUpload": "Waiting for upload to finish…",
         "pasteSaving": "Saving pasted text…",
@@ -24228,8 +24239,6 @@
         "openRun": "Open run",
         "notRead": "{{name}} hasn't read this yet. It goes with your next message.",
         "read": "{{name}} read this with your next message.",
-        "sentWithOne": "Sent with 1 automation result",
-        "sentWithMany": "Sent with {{count}} automation results",
         "cleared": "Arrived before the chat was cleared. It won't go to {{name}}."
       },
       "slashCommandDescriptions": {
@@ -24528,9 +24537,7 @@
         "copyFailed": "Failed to copy",
         "copyIdentity": "Copy {{value0}}",
         "detachedCommit": "Commit {{head}} (not a branch)",
-        "mainCheckout": "Main checkout",
-        "turnWorking": "Wait for this chat's turn to finish.",
-        "worktree": "Worktree"
+        "turnWorking": "Wait for this chat's turn to finish."
       },
       "creationChatNotOpened": "Your worktree is ready, but the chat could not open. Retry to open it with your message.",
       "fork": {
@@ -24614,14 +24621,14 @@
         "recover": "Check creation"
       },
       "usage": {
-        "description": "Show usage for this chat’s Codex account",
-        "loading": "Loading Codex usage…",
-        "failed": "Codex usage couldn’t be loaded. Try again.",
+        "description": "Show account and usage for this chat",
+        "loading": "Loading {{provider}} usage…",
+        "failed": "{{provider}} usage couldn't be loaded.",
         "codexVersion": "This Codex version doesn’t report usage. Update Codex.",
         "apiKeyAuth": "Codex usage isn’t available with an API key. Sign in to Codex with a ChatGPT account to view usage.",
-        "title": "Codex usage",
+        "title": "{{provider}} usage",
         "account": "Account used by this chat",
-        "retry": "Retry",
+        "retry": "Try again",
         "resetFailed": "Codex limits couldn’t be reset. Try again.",
         "confirmReset": "This uses one Codex rate-limit reset credit for {{account}} and resets its current usage limit immediately.",
         "sharedAccount": "Current shared account",
@@ -24630,7 +24637,14 @@
           "nothingToReset": "Nothing to reset right now.",
           "noCredit": "No Codex reset credit is left on this account.",
           "alreadyRedeemed": "That reset credit was already used."
-        }
+        },
+        "claudeAccount": "Claude account",
+        "googleAccount": "Saved Google account",
+        "customAuth": "API key or custom endpoint",
+        "geminiKey": "Gemini API key",
+        "signedOut": "Not signed in",
+        "unknown": "Account unavailable",
+        "noQuota": "Quota isn't available for this account."
       },
       "mcpApp": {
         "closed": "The {{server}} app was closed",
@@ -25172,7 +25186,7 @@
       },
       "needsYou": {
         "tag": "Needs you",
-        "open": "Open"
+        "answered": "Answered"
       },
       "botFold": {
         "count": "{{count}} updates",
@@ -26589,6 +26603,21 @@
         "agent": {
           "folderBody": "Opens when this workspace is created."
         }
+      },
+      "appRail": {
+        "activity": {
+          "title": "Know when agents need you",
+          "body": "Questions, finished runs and bot requests land in one inbox. A blue dot means something’s waiting."
+        },
+        "pages": {
+          "title": "Every page, one click away",
+          "body": "Tasks, Automations, Skills and more live on the rail now. Use ••• to choose which ones show."
+        },
+        "hide": {
+          "title": "Need the room? Tuck it away",
+          "body": "Use the tab on the rail’s edge to toggle auto-hide. After the tour, point at the left edge of the window to reveal a hidden rail.",
+          "action": "Done"
+        }
       }
     },
     "tabGroup": {
@@ -26690,7 +26719,6 @@
           "stopAgentInWorkspaceTitle": "Stop the agent in “{{name}}”?",
           "stopRunningCommandTitle": "Stop the running command?",
           "agentWorkStops": "Its current work stops and won’t resume.",
-          "sleepWorkspaceInstead": "Sleep workspace",
           "stopAgentSentence": "Stop agent",
           "stopAndClose": "Stop and close"
         }
@@ -26740,13 +26768,11 @@
     "integrations": {
       "linear": {
         "disconnectFailed": "Couldn't disconnect Linear.",
-        "updateHostToChange": "Update Orca on {{host}} to change its Linear access from here.",
-        "hostUnreachable": "Couldn't read Linear access from {{host}}. Nothing from this computer is shown in its place."
+        "updateHostToChange": "Update Orca on {{host}} to change its Linear access from here."
       },
       "jira": {
         "disconnectFailed": "Couldn't disconnect Jira.",
-        "updateHostToChange": "Update Orca on {{host}} to change its Jira access from here.",
-        "hostUnreachable": "Couldn't read Jira access from {{host}}. Nothing from this computer is shown in its place."
+        "updateHostToChange": "Update Orca on {{host}} to change its Jira access from here."
       },
       "bitbucket": {
         "updateHostToChange": "Update Orca on {{host}} to change its Bitbucket credentials from here.",
@@ -28015,7 +28041,6 @@
       "switched": "Switched to {{account}}",
       "switchedDescription": "New chats use it now. Chats running a turn switch at their next message.",
       "switchFailedToast": "Antigravity account update failed.",
-      "authMethod": "Sign in with",
       "personal": "Google account",
       "enterprise": "Gemini Enterprise",
       "gcpProject": "Google Cloud project",
@@ -28070,8 +28095,6 @@
       "description": "Chats and agy in the terminal share agy's Google accounts. Chats can sign in with a Gemini API key or gcloud instead.",
       "descriptionWindows": "Chats and agy in the terminal share agy's Google accounts. Switching applies to the host default agy credential. Chats can sign in with a Gemini API key or gcloud instead.",
       "signInGoogle": "Sign in with Google",
-      "addAccount": "Add account",
-      "addAccountInApp": "Sign in to another Google account. Both stay saved here to switch between.",
       "chatCancelSignIn": "Cancel sign-in",
       "chatCopied": "Copied",
       "chatCopySignInLink": "Copy the sign-in link",
@@ -28124,7 +28147,6 @@
       "terminalAccountFallbackDescription": "Couldn't use {{selected}}: {{reason}}",
       "errors": {
         "accountsLoadFailed": "Antigravity accounts could not be loaded.",
-        "incompleteAuthConfig": "Antigravity account settings are incomplete. Choose an account type and enter a Google Cloud project and location for Gemini Enterprise.",
         "missingGcpFields": "Enter a Google Cloud project and location."
       },
       "addWsl": "Sign in with agy in your WSL terminal to add an account.",
@@ -28132,7 +28154,14 @@
       "addAdc": "This host uses gcloud. Unset AGY_ADC_AUTH to add a Google account.",
       "addInstall": "Install the agy CLI on this host to add an account.",
       "addExpired": "Sign in again to the expired account first.",
-      "addCheck": "Checking Antigravity sign-in availability…"
+      "addCheck": "Checking Antigravity sign-in availability…",
+      "replaceKeyMenu": "Replace key…",
+      "editSettingsMenu": "Edit settings…",
+      "useGoogleInstead": "Use Google account instead",
+      "chatsUseKey": "New chats use this key",
+      "chatsUseLogin": "New chats use this login",
+      "terminalUses": "agy in the terminal uses this account",
+      "chatsUseActive": "New chats use the active account"
     },
     "claude": {
       "added": "Account added. Select it to use it for the next Claude you start.",
@@ -30477,6 +30506,14 @@
       "missingOnServer": "The saved device is no longer on {{host}}. Choose another device.",
       "firstUseOnServer": "Choose your first device. Orca will remember successful selections on {{host}}."
     },
+    "clipboard": {
+      "label": "Copy from Android to this computer",
+      "description": "Text you copy on an Android device open in Orca goes to this computer's clipboard. Android shows its clipboard notice for each copy. Turning this on applies to devices opened afterwards.",
+      "searchDescription": "Put text copied on an Android device on this computer's clipboard.",
+      "keywordClipboard": "clipboard",
+      "keywordCopy": "copy",
+      "keywordAndroid": "android"
+    },
     "errors": {
       "disabled": "Mobile Emulator is disabled in Settings.",
       "notAvailable": "Mobile Emulator is not available.",
@@ -30738,6 +30775,7 @@
       "purposeLabel": "Identity",
       "purposePlaceholder": "Who it is and what it does",
       "upload": "Upload",
+      "usePicture": "Use",
       "pasteHint": "Paste an image with {{shortcut}}",
       "changePicture": "Change picture",
       "validation": {
@@ -31001,7 +31039,8 @@
       },
       "connect": {
         "linked": "Slack linked."
-      }
+      },
+      "setupTitle": "Set up Slack"
     },
     "whoCanAsk": {
       "searching": "Searching…",
@@ -31120,7 +31159,8 @@
       "needYou_other": "{{count}} need you",
       "addAnotherServer": "Add another server",
       "telegram": "Chat with the bot from Telegram groups, forum topics, and direct messages.",
-      "lark": "Chat with the bot from Feishu or Lark groups and direct messages."
+      "lark": "Chat with the bot from Feishu or Lark groups and direct messages.",
+      "title": "Connectors"
     },
     "files": {
       "tab": "Files"
@@ -33009,7 +33049,10 @@
         "moved": "This link was updated somewhere else. Open Share bot again to see it.",
         "unavailable": "Orca Cloud doesn't accept bot shares yet.",
         "avatarRefused": "Orca Cloud refused the bot's picture. Pick another picture, then try again.",
-        "tooLarge": "This bot is too large to share. Leave out some memory or skills, then try again."
+        "tooLarge": "This bot is too large to share. Leave out some memory or skills, then try again.",
+        "unreachable": "Couldn't reach Orca Cloud. Check your connection and try again.",
+        "newerSchema": "Update Orca to open this shared bot.",
+        "packageInvalid": "This shared bot couldn't be opened. Ask the person who shared it for a new link."
       },
       "duplicateSkill": "Same name, in {{folder}} · not shared",
       "sharedBy": "Shared by {{name}}",
@@ -33819,8 +33862,6 @@
         "otherLabel": "Other answer",
         "otherToBox": "Shift+Enter answers in the comment box, to attach files",
         "sendOther": "Send answer",
-        "navigateTip": "Navigate",
-        "gotIt": "Got it",
         "answered": "Answered",
         "answeredCount": "{{count}} of {{total}} answered",
         "answeredSkippedCount": "{{count}} answered, {{skipped}} skipped",
@@ -34144,7 +34185,8 @@
       "shareButton": "Share",
       "viewing": "Viewing {{name}}’s workspace",
       "back": "Back",
-      "backTip": "Back (Esc)"
+      "backTip": "Back (Esc)",
+      "title": "People"
     },
     "offline": "Offline",
     "windowMenu": {
@@ -34182,7 +34224,7 @@
       "errors": {
         "off": "Discord isn’t available yet.",
         "notAllowed": "Discord isn’t enabled for this Orca account yet.",
-        "capacityReached": "Discord beta is at capacity right now. We’ll let you know when more spots open.",
+        "capacityReached": "Orca can't be added to more Discord servers right now. Try again later.",
         "notLinked": "Link your Discord account first, then try again.",
         "notInstalled": "Orca isn’t installed in that Discord server.",
         "notConnected": "That Discord server is already disconnected.",
@@ -34277,7 +34319,8 @@
         "title": "Sign out of Discord as @{{username}}?",
         "one": "{{bots}} answers on Discord now. It stops until you sign in as @{{username}} again.",
         "many": "{{bots}} answer on Discord now. They stop until you sign in as @{{username}} again."
-      }
+      },
+      "setupTitle": "Set up Discord"
     },
     "telegram": {
       "setup": {
@@ -34360,7 +34403,8 @@
         "noMatchDetail": "People {{name}} has seen in Telegram appear here. Ask them to send a message in a shared group or DM first.",
         "outsiders": "Anyone else gets a polite reply to ask you.",
         "notYet": "Reconnect Telegram to add people."
-      }
+      },
+      "setupTitle": "Set up Telegram"
     },
     "lark": {
       "setup": {
@@ -34451,7 +34495,10 @@
         "invalidCredentials": "Those credentials were not accepted by {{service}}. Check the App ID, App Secret, and region.",
         "denied": "Sign-in was cancelled in {{service}}. Scan again or set up manually.",
         "qrDenied": "Sign-in was cancelled in {{service}}.",
-        "qrGeneric": "Could not connect to {{service}}."
+        "qrGeneric": "Could not connect to {{service}}.",
+        "appAlreadyLinkedHost": "This {{service}} app is already connected on {{host}}. Disconnect it there, or use a separate app.",
+        "appAlreadyLinkedLocal": "This {{service}} app is already connected on this computer. Disconnect it first, or use a separate app.",
+        "appAlreadyLinked": "This {{service}} app is already connected on another computer. Disconnect it there, or use a separate app."
       },
       "whoCanAsk": {
         "searchIn": "Search people in {{org}}",
@@ -34574,15 +34621,9 @@
       "sameOwner": "Use a different address from the accounts on this Mac."
     },
     "homeAgentSwitch": {
-      "continuesOn": "This Home Chat continues on {model}, using this computer’s {{agent}} account",
-      "changes": "Changes",
-      "default": "Becomes the bot’s default for automations, new Slack threads, Look around, Memory upkeep and new side chats",
-      "staysSame": "Stays the same",
-      "kept": "This conversation, memory, skills, tools and items",
-      "others": "Other chats and Slack threads keep their agent",
       "title": "Switch {{name}} to {{agent}}?",
       "action": "Switch to {{agent}}",
-      "continuesOnRemote": "This Home Chat continues on {model}, using its computer’s {{agent}} account"
+      "body": "This chat, new chats, and automations will use {{agent}}. Other chats and Slack threads won't change."
     },
     "chatAgentSwitch": {
       "thisChatOnly": "This chat only",
@@ -35091,7 +35132,33 @@
     "activityNew": "New activity",
     "autoHide": "Auto-hide rail",
     "keepOpen": "Keep rail open",
-    "hide": "Hide rail"
+    "hide": "Hide rail",
+    "intro": {
+      "notNow": "Not now",
+      "eyebrow": "New in Orca",
+      "title": "Meet the App rail",
+      "body": "Every page one click away, and an Activity inbox that tells you the moment an agent needs you.",
+      "preview": "Preview it",
+      "heroActivity": "Activity",
+      "heroNeedYou": "2 need you",
+      "heroRow1Title": "Claude needs you",
+      "heroRow1Detail": "Approve the migration plan?",
+      "heroRow2Title": "Release bot",
+      "heroRow2Detail": "Pick a reviewer for the PR",
+      "heroRow3Title": "Codex finished",
+      "heroRow3Detail": "All 42 tests pass",
+      "previewRegion": "App rail preview",
+      "previewTitle": "You’re previewing the App rail",
+      "previewBody": "Keep it to save your rail choices.",
+      "goBack": "Go back",
+      "keep": "Keep it",
+      "keepFailed": "Couldn’t save the App rail. Try again.",
+      "keptTitle": "App rail and Activity Center are on",
+      "keptDescription": "You can change or turn them off anytime in Settings › Experimental.",
+      "openSettings": "Open Settings",
+      "declinedTitle": "App rail stays off",
+      "declinedDescription": "You can turn on App rail anytime in Settings › Experimental."
+    }
   },
   "chats": {
     "delete": {
@@ -35518,5 +35585,9 @@
       "hostAsleep": "{{host}} is asleep. These forwards work again once it's woken: open a terminal on it to wake it.",
       "hostNeedsUpdate": "{{host}} needs an update on {{machine}} before these forwards work."
     }
+  },
+  "rightSidebar": {
+    "loadingNamedPanel": "Loading {{panel}}…",
+    "loadingPanel": "Loading panel…"
   }
 }

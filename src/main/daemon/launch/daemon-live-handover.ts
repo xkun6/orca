@@ -1,4 +1,4 @@
-import { dirname } from 'node:path'
+import { dirname, relative } from 'node:path'
 import { DaemonClient } from '../transport/client/daemon-client'
 import type { ExportHandoverStateResult } from '../protocol/daemon-handover-protocol'
 import {
@@ -16,13 +16,13 @@ import {
   abortExportedHandover,
   canHandOverWindowsSource,
   checkCanImportHandover,
-  pruneStaleHandoverBundles,
   rebindCanonicalEndpoint,
-  recoverAmbiguousSameProtocolHandover,
-  removePathsBestEffort,
+  reportHandoverSucceeded,
   requestHandoverImport,
+  retireLegacyHandoverSource,
   stagingEndpointsFor,
-  trackHandover
+  trackHandover,
+  tryRecoverAmbiguousSameProtocolHandover
 } from './daemon-live-handover-rebind'
 import type { DaemonProcessHandle } from './daemon-spawner'
 
@@ -153,29 +153,24 @@ export async function trySameProtocolDaemonHandover(params: {
     return stagedHandle
   } catch (error) {
     // Ambiguous ack recovery: finish retiring incumbent and rebind if staged already adopted sessions.
-    if (importAmbiguous && stagedClient && stagedHandle && !rebound) {
-      const recoveredBundleDir = exportedBundlePath ? dirname(exportedBundlePath) : null
-      try {
-        if (
-          await recoverAmbiguousSameProtocolHandover({
-            incumbent,
-            stagedClient,
-            target: canonicalTarget,
-            cleanupStaging,
-            onIncumbentRetiring: () => {
-              incumbentRetired = true
-              exportedBundlePath = null
-            }
-          })
-        ) {
-          if (recoveredBundleDir) {
-            await pruneStaleHandoverBundles(recoveredBundleDir)
-          }
-          return stagedHandle
+    if (
+      importAmbiguous &&
+      stagedClient &&
+      stagedHandle &&
+      !rebound &&
+      (await tryRecoverAmbiguousSameProtocolHandover({
+        incumbent,
+        stagedClient,
+        target: canonicalTarget,
+        cleanupStaging,
+        exportedBundlePath,
+        onIncumbentRetiring: () => {
+          incumbentRetired = true
+          exportedBundlePath = null
         }
-      } catch (recoveryError) {
-        console.error('[daemon] Same-protocol handover recovery rebind failed:', recoveryError)
-      }
+      }))
+    ) {
+      return stagedHandle
     }
     await abortExportedHandover(incumbent, exportedBundlePath, importAmbiguous)
     incumbent.disconnect()
@@ -198,63 +193,62 @@ export async function trySameProtocolDaemonHandover(params: {
  * into the already-running current-protocol daemon and retires the legacy daemon cleanly.
  */
 export async function tryCrossProtocolDaemonHandover(params: {
-  legacy: {
-    protocolVersion: number
-    socketPath: string
-    tokenPath: string
-    pidPath: string
-  }
-  current: {
-    protocolVersion: number
-    socketPath: string
-    tokenPath: string
-  }
-}): Promise<boolean> {
+  onImported?: (launchNonce: string) => void
+  legacy: { protocolVersion: number; socketPath: string; tokenPath: string; pidPath: string }
+  current: { protocolVersion: number; socketPath: string; tokenPath: string }
+}): Promise<'retired' | 'retained' | 'unknown' | 'skipped'> {
+  const { legacy, current } = params
   const declineReason = await liveHandoverDeclineReason('cross-protocol', {
-    runtimeDir: dirname(params.legacy.tokenPath),
-    daemonPidPath: params.legacy.pidPath
+    runtimeDir: dirname(legacy.tokenPath),
+    daemonPidPath: legacy.pidPath
   })
-  if (declineReason) {
-    logKeepingRunningDaemon(declineReason)
-    return false
-  }
   if (
-    Math.min(params.legacy.protocolVersion, params.current.protocolVersion) <
-    RUST_PTY_HANDOVER_PROTOCOL_VERSION
+    !Number.isSafeInteger(current.protocolVersion) ||
+    current.protocolVersion <= legacy.protocolVersion ||
+    !relative(current.socketPath, legacy.socketPath) ||
+    !relative(current.tokenPath, legacy.tokenPath) ||
+    legacy.protocolVersion < RUST_PTY_HANDOVER_PROTOCOL_VERSION
   ) {
-    return false
+    return 'skipped'
   }
-  const legacyClient = new DaemonClient(params.legacy)
-  const currentClient = new DaemonClient(params.current)
+  const decline = (reason: string) => (logKeepingRunningDaemon(reason), 'skipped' as const)
+  const legacyClient = new DaemonClient(legacy)
+  const currentClient = new DaemonClient(current)
   let exportedBundlePath: string | null = null
   let keepExportedBundle = false
   let stage: 'connect' | 'export' | 'import' = 'connect'
   try {
     await Promise.all([
       legacyClient.ensureConnectedWithin(HANDOVER_CONNECT_TIMEOUT_MS),
-      currentClient.ensureConnectedWithin(HANDOVER_CONNECT_TIMEOUT_MS)
+      declineReason ? undefined : currentClient.ensureConnectedWithin(HANDOVER_CONNECT_TIMEOUT_MS)
     ])
-    if (!canHandOverWindowsSource(legacyClient)) {
-      logKeepingRunningDaemon(describeHandoverDeclineReason('windows_host_job_unreleasable'))
-      return false
+    if (legacyClient.getDaemonIdentity()?.retainedForChats) {
+      return 'retained'
+    }
+    const skip =
+      declineReason ??
+      (!canHandOverWindowsSource(legacyClient)
+        ? describeHandoverDeclineReason('windows_host_job_unreleasable')
+        : null)
+    if (skip) {
+      return decline(skip)
     }
     stage = 'export'
     const canImport = await checkCanImportHandover(currentClient)
     if (!canImport?.ok) {
-      logKeepingRunningDaemon(describeHandoverDeclineReason(canImport?.reason))
-      return false
+      return decline(describeHandoverDeclineReason(canImport?.reason))
     }
+    const launchNonce = legacyClient.getDaemonIdentity()?.launchNonce
     const exported = await legacyClient.request<ExportHandoverStateResult>(
       'exportHandoverState',
-      undefined,
+      { targetProtocolVersion: current.protocolVersion },
       HANDOVER_RPC_TIMEOUT_MS
     )
     if (!exported?.ok) {
-      logKeepingRunningDaemon(describeHandoverDeclineReason(exported?.reason))
       if (exported?.reason === 'session_export_incomplete') {
         trackHandover('fallback_node', 'export_incomplete')
       }
-      return false
+      return decline(describeHandoverDeclineReason(exported?.reason))
     }
     exportedBundlePath = exported.bundlePath
     stage = 'import'
@@ -267,34 +261,26 @@ export async function tryCrossProtocolDaemonHandover(params: {
       throw importOutcome.error
     }
     exportedBundlePath = null
-    await legacyClient.request('completeHandoverRetirement', undefined, 5_000).catch(() => {})
-    await removePathsBestEffort([
-      params.legacy.pidPath,
-      params.legacy.tokenPath,
-      ...(process.platform !== 'win32' && dirname(params.legacy.socketPath)
-        ? [params.legacy.socketPath]
-        : [])
-    ])
-    trackHandover('handover_succeeded')
-    const failedNote = importOutcome.failedCount > 0 ? `, ${importOutcome.failedCount} failed` : ''
-    console.warn(
-      `[daemon] Cross-protocol live handover v${params.legacy.protocolVersion} -> v${params.current.protocolVersion} completed (${importOutcome.importedCount} session${importOutcome.importedCount === 1 ? '' : 's'} migrated${failedNote})`
-    )
-    return true
+    if (launchNonce) {
+      params.onImported?.(launchNonce)
+    }
+    const status = await retireLegacyHandoverSource(legacyClient, legacy, launchNonce)
+    const versions = { fromVersion: legacy.protocolVersion, toVersion: current.protocolVersion }
+    reportHandoverSucceeded(importOutcome, versions)
+    return status
   } catch (error) {
     await abortExportedHandover(legacyClient, exportedBundlePath, keepExportedBundle)
     const detail = classifyHandoverFailureDetail(error, stage)
     // Pre-claim private_host_active from older targets lacking canImportHandover (or a TOCTOU race) is an expected decline.
     if (stage === 'import' && !keepExportedBundle && detail === 'private_host_active') {
-      logKeepingRunningDaemon(describeHandoverDeclineReason('private_host_active'))
-      return false
+      return decline(describeHandoverDeclineReason('private_host_active'))
     }
     trackHandover('fallback_node', detail)
     console.warn(
-      `[daemon] Cross-protocol live handover v${params.legacy.protocolVersion} -> v${params.current.protocolVersion} skipped:`,
+      `[daemon] Cross-protocol live handover v${legacy.protocolVersion} -> v${current.protocolVersion} skipped:`,
       error
     )
-    return false
+    return 'skipped'
   } finally {
     legacyClient.disconnect()
     currentClient.disconnect()
