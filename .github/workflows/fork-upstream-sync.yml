@@ -50,7 +50,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
-      actions: write
       contents: write
       pull-requests: write
     outputs:
@@ -254,6 +253,7 @@ jobs:
              - Fork telemetry-off defaults (\`electron.vite.config.ts\` and \`loaded-cohort-migrations.ts\`) MUST remain intact.
              - Reclaude (\`rec\` / \`reclaude\`) Claude compatibility and OAuth quota proxy CA support (\`src/main/claude/reclaude/reclaude-claude-compat.ts\`, \`claude-extra-ca-fetch.ts\`) MUST remain intact.
              - \`.github/workflows/fork-upstream-sync.yml\` and \`.github/workflows/fork-release.yml\` MUST remain intact.
+             - Upstream workflow files (anything in \`.github/workflows/\` not named \`fork-*\`) are intentionally absent in this fork: resolve any conflict on them by deleting the file (\`git rm\`), never by restoring it.
              - \`package.json\` version MUST equal \`${UPSTREAM_VERSION}\`.
           5. If \`package.json\` changed or \`pnpm-lock.yaml\` needs updating, run \`pnpm install --no-frozen-lockfile\`.
           6. Before finishing, run and ensure all of these pass:
@@ -280,6 +280,15 @@ jobs:
 
           echo "codex_exit=${codex_exit}" >> "$GITHUB_OUTPUT"
           echo "Codex exited with code ${codex_exit}"
+
+      - name: Drop upstream workflows from the merge
+        if: steps.resolve.outputs.action == 'merge'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Upstream workflows only burn minutes and fail on the fork; keeping them out beats disabling each new one.
+          git rm -r -q -f --ignore-unmatch -- .github/workflows ':!:.github/workflows/fork-*'
+          ls .github/workflows
 
       - name: Post-Codex hard verification gate
         id: verify
@@ -491,31 +500,6 @@ jobs:
 
           echo "::error::Upstream merge for ${UPSTREAM_TAG} failed verification; opened rescue PR on branch ${rescue_branch}."
           exit 1
-
-      - name: Disable newly synced non-fork upstream workflows
-        if: steps.resolve.outputs.action == 'merge' && steps.verify.outputs.passed == 'true' && inputs.dry_run != true
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Allow GitHub a moment to register any new workflow files pushed from upstream.
-          sleep 3
-          workflows="$(
-            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows" --paginate \
-              --jq '.workflows[] | select(.state == "active" and (.path | test("^\\.github/workflows/fork-") | not)) | "\(.id)\t\(.path)"' \
-              2>/dev/null || true
-          )"
-          if [ -z "$workflows" ]; then
-            echo "No active non-fork upstream workflows found."
-            exit 0
-          fi
-          while IFS=$'\t' read -r wf_id wf_path; do
-            [ -n "$wf_id" ] || continue
-            if gh workflow disable "$wf_id" --repo "$GITHUB_REPOSITORY" 2>/dev/null; then
-              echo "Disabled upstream workflow ${wf_id} (${wf_path})"
-            else
-              echo "::warning::Could not disable upstream workflow ${wf_id} (${wf_path})"
-            fi
-          done <<< "$workflows"
 
   release:
     needs: sync
