@@ -1,3 +1,4 @@
+import { checkSavedAccounts, checkCopiedAddress } from '../setup/claude-profile-copied-address'
 import {
   claudeAccountUsagePreparation,
   claudeHostLaunchEnv,
@@ -65,6 +66,7 @@ export class ClaudeProfileRouter {
   private readonly homesCache: ClaudeProfileHomesCache
   private env: NodeJS.ProcessEnv
   private readonly envReady: Promise<unknown>
+  private readonly checks = new Map<string, Promise<string>>()
   private envResolved: boolean
   constructor(
     private readonly args: {
@@ -94,6 +96,30 @@ export class ClaudeProfileRouter {
           }
         })
     this.setup = new profileLifecycle.ClaudeProfileSetup(args, this, this.envReady, this.homesCache)
+    void this.envReady
+      .then(() => checkSavedAccounts(this))
+      .catch(() => console.warn('[claude-profile] Could not check saved accounts'))
+  }
+
+  checkAddress(id: string): Promise<string> {
+    const existing = this.checks.get(id)
+    if (existing) {
+      return existing
+    }
+    const job = this.envReady
+      .then(() => {
+        const { dataRoot, getSettings } = this.args
+        const defaults = getSettings().agentDefaultEnv?.claude
+        return checkCopiedAddress(this.describe(id), dataRoot, this.userHome, this.env, defaults)
+      })
+      .catch(() => 'retry')
+    this.checks.set(id, job)
+    void job.then((status) => {
+      if (status !== 'done' && this.checks.get(id) === job) {
+        this.checks.delete(id)
+      }
+    })
+    return job
   }
 
   get userHome(): string {
@@ -203,29 +229,45 @@ export class ClaudeProfileRouter {
     }
     // Login changes since publication can change the route.
     this.writePointer()
-    const profile = this.routedProfile()
-    if (!profile) {
-      return this.preparation()
+    let profile = this.routedProfile()
+    while (profile) {
+      const id = profile.accountId
+      const error = await this.prepareManagedLaunch(profile).catch((error: unknown) => error)
+      profile = this.routedProfile()
+      if (profile?.accountId === id) {
+        if (error) {
+          throw error
+        }
+        break
+      }
     }
-    await profileLifecycle.prepareClaudeProfileForLaunch(
-      profile,
-      (value) => this.setup.setUp(value),
-      this.args.refreshWaitMs
-    )
     return this.preparation()
+  }
+
+  private prepareManagedLaunch(profile: ClaudeProfileDescriptor, explicit = false) {
+    const setup = this.setup.setUp(profile)
+    const check = this.checkAddress(profile.accountId)
+    const wait = explicit ? null : this.args.refreshWaitMs
+    return profileLifecycle.prepareClaudeProfileForLaunch(profile, setup, check, wait)
   }
 
   accountHome(accountId: string): string {
     return this.describe(accountId).home
   }
 
-  prepareAccount(accountId: string): Promise<string> {
-    return prepareClaudeAccountHome(this.describe(accountId), (value) => this.setup.setUp(value))
+  async prepareAccount(accountId: string, purpose: 'launch' | 'setup' = 'setup'): Promise<string> {
+    const profile = this.describe(accountId)
+    if (purpose === 'launch') {
+      await this.prepareManagedLaunch(profile, true)
+      return profile.home
+    }
+    return prepareClaudeAccountHome(profile, (value) => this.setup.setUp(value))
   }
 
   /** Wait for setup before deleting so it cannot recreate the folder or race junction unlinking. */
   removeAccount(accountId: string): Promise<void> {
-    return this.setup.removeAccount(accountId)
+    const pending = this.checks.get(accountId)
+    return this.setup.removeAccount(accountId, pending).finally(() => this.checks.delete(accountId))
   }
 
   /** A legacy snapshot records copy-based account switching. */
