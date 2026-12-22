@@ -18,6 +18,10 @@ import { withoutInheritedClaudeConfigDir } from './claude-config-dir-pin'
 import { stripInheritedAgentSessionEnv } from '../../../../shared/agent-launch/startup/parent-agent-session-env'
 import { overlayEnvironmentVariables } from '../../../../shared/shell/launch/environment-overlay'
 import { resolveReclaudeClaudeConfigDirFromProgramAndArgsAsync } from '../../reclaude/reclaude-claude-compat'
+import {
+  inheritWindowsDiscoveryPath,
+  readWindowsDiscoveryPath
+} from '../../../pty/environment/windows-app-path'
 
 function cloneDefinedEnv(env: NodeJS.ProcessEnv | Record<string, string>): Record<string, string> {
   const next: Record<string, string> = {}
@@ -59,8 +63,11 @@ export function resolveClaudeChildEnvSources(deps: ClaudeEnvDeps): Promise<Claud
     () => readClaudeChildEnvSources(deps),
     deps.refreshEnvironmentAfterMiss,
     {
-      env: ({ inheritedEnv, overlay }) =>
-        overlayEnvironmentVariables(inheritedEnv, overlay, process.platform),
+      env: ({ inheritedEnv, overlay }) => {
+        const effective = overlayEnvironmentVariables(inheritedEnv, overlay, process.platform)
+        inheritWindowsDiscoveryPath(inheritedEnv, effective)
+        return effective
+      },
       cwd: deps.resolveWorkingDirectory,
       signal: resolutionSignal(deps.signal, deps.operation)
     },
@@ -82,8 +89,10 @@ async function readClaudeChildEnvSources(deps: ClaudeEnvDeps): Promise<ClaudeChi
   assertStructuredAgentResolutionCurrent(deps.operation)
   signal?.throwIfAborted()
   const effectiveEnv = overlayEnvironmentVariables(inheritedEnv, overlay, process.platform)
+  inheritWindowsDiscoveryPath(inheritedEnv, effectiveEnv)
   const options = {
-    pathEnv: effectiveEnv.PATH ?? effectiveEnv.Path ?? null,
+    pathEnv:
+      readWindowsDiscoveryPath(effectiveEnv) ?? effectiveEnv.PATH ?? effectiveEnv.Path ?? null,
     homePath: effectiveEnv.HOME ?? effectiveEnv.USERPROFILE,
     ...(signal ? { signal } : {})
   }

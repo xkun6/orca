@@ -8,6 +8,7 @@ import {
   ensureReclaudeDaemonRunning,
   isReclaudeClaudeBinary
 } from '../reclaude/reclaude-claude-compat'
+import { boundWindowsPathEnv } from '../../../shared/shell/launch/windows-path-budget'
 
 // Unknown hook events make older CLIs reject all settings, including user hooks.
 // Floors come from packed enums in __fixtures__/claude-hook-event-enums.json.
@@ -130,10 +131,15 @@ export async function probeClaudeCliVersion(
     const pathKey = process.platform === 'win32' && process.env.Path !== undefined ? 'Path' : 'PATH'
     const executableDir = path.dirname(executablePath)
     const inheritedPath = process.env[pathKey]
-    const probeEnv = launch?.env ?? {
-      ...process.env,
-      [pathKey]: inheritedPath ? `${executableDir}${path.delimiter}${inheritedPath}` : executableDir
-    }
+    const probeEnv: NodeJS.ProcessEnv = launch?.env
+      ? { ...launch.env }
+      : {
+          ...process.env,
+          [pathKey]: inheritedPath
+            ? `${executableDir}${path.delimiter}${inheritedPath}`
+            : executableDir
+        }
+    boundWindowsPathEnv(probeEnv)
     const totalTimeoutMs = launch?.timeoutMs ?? 5_000
     let remainingTimeoutMs = totalTimeoutMs
     if (isReclaudeClaudeBinary(executablePath)) {

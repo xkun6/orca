@@ -1,3 +1,4 @@
+import { scopeHooksToRepoKind } from '../../../shared/folder-workspaces/folder-workspace-hooks'
 import type { Automation } from '../../../shared/automations/automation-definition'
 import type { AutomationDispatchResult } from '../../../shared/automations/history/automation-run'
 import type { Repo } from '../../../shared/repository/repo-types'
@@ -22,7 +23,7 @@ export async function automationRunSetupSkip(
     const worktree = await runtime.showManagedWorktree(`id:${workspaceId}`)
     const mismatch = checkCreatedWorktreeSetupTrust(
       repo,
-      await loadHooksAsync(worktree.path),
+      scopeHooksToRepoKind(repo, await loadHooksAsync(worktree.path)),
       automation.setupDecision,
       { approvedSetupHash: automation.setupTrustHash }
     )
