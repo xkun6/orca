@@ -54,10 +54,11 @@ export type ClaudeProfileRouterSettings = Pick<
   | 'activeClaudeManagedAccountId'
   | 'activeClaudeManagedAccountIdsByRuntime'
   | 'agentStatusHooksEnabled'
+  | 'agentDefaultEnv'
   | 'agentHookAdmission'
   | 'disabledTuiAgents'
 > &
-  Partial<Pick<GlobalSettings, 'agentCmdOverrides' | 'agentDefaultEnv'>>
+  Partial<Pick<GlobalSettings, 'agentCmdOverrides'>>
 
 /** Mirror the settings selection to a pointer file for Claude in existing terminals. */
 export class ClaudeProfileRouter {

@@ -17,8 +17,8 @@
 # Keep patch diffs stable; pnpm hashes them with LF normalization.
 # CRLF upstream sources still need git -c core.autocrlf=input apply (windows-process-tree-gyp-rebuild.mjs).
 /config/patches/*.patch -text
-# No trailing-space diagnostics on valid nested diff blank context lines (" ").
-/config/patches/**/*.patch whitespace=-trailing-space
+# No whitespace diagnostics on valid nested diff hunks that mirror upstream bytes.
+/config/patches/**/*.patch whitespace=-trailing-space,-space-before-tab
 # CRLF patches fail pnpm parsing on Windows.
 /mobile/patches/*.patch -text
 # Review xterm-src/ instead of generated bundle hunks.
