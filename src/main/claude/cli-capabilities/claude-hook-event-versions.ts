@@ -8,6 +8,7 @@ import {
   ensureReclaudeDaemonRunning,
   isReclaudeClaudeBinary
 } from '../reclaude/reclaude-claude-compat'
+import { BACKGROUND_PROBE_NO_INSTALL_ENV } from '../../lib/background-probe-no-install-env'
 import { boundWindowsPathEnv } from '../../../shared/shell/launch/windows-path-budget'
 
 // Unknown hook events make older CLIs reject all settings, including user hooks.
@@ -132,12 +133,13 @@ export async function probeClaudeCliVersion(
     const executableDir = path.dirname(executablePath)
     const inheritedPath = process.env[pathKey]
     const probeEnv: NodeJS.ProcessEnv = launch?.env
-      ? { ...launch.env }
+      ? { ...launch.env, ...BACKGROUND_PROBE_NO_INSTALL_ENV }
       : {
           ...process.env,
           [pathKey]: inheritedPath
             ? `${executableDir}${path.delimiter}${inheritedPath}`
-            : executableDir
+            : executableDir,
+          ...BACKGROUND_PROBE_NO_INSTALL_ENV
         }
     boundWindowsPathEnv(probeEnv)
     const totalTimeoutMs = launch?.timeoutMs ?? 5_000
