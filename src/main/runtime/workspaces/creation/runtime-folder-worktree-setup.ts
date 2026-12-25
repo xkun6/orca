@@ -5,6 +5,8 @@ import type { AgentLaunchRuntime } from '../../../../shared/agent-launch/startup
 import type { CreateWorktreeResult } from '../../../../shared/worktree/create-types'
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { WorktreeStartupLaunch } from '../../../../shared/worktree/creation/launch-types'
+import { errorMessage } from '../../../../shared/errors/error-message'
+import type { SetupGitBashProbe } from '../../../pty/shell-startup/git-bash'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import {
   startRuntimeLocalWorktreeTerminals,
@@ -24,6 +26,7 @@ import { blockedWslGitForPath } from '../../../wsl/filesystem/wsl-unc-access-gat
 
 export type RuntimeFolderWorktreeSetupDeps = {
   runtimeTarget: () => { wslDistro?: string } | undefined
+  gitBashProbe?: SetupGitBashProbe
   shouldUseSetupRunner: boolean
 }
 
@@ -41,6 +44,7 @@ export async function prepareFolderWorktreeSetup(args: {
   worktree: Pick<Worktree, 'id' | 'path' | 'displayName'>
   settings: ReturnType<RuntimeStore['getSettings']>
   runtimeTarget: () => { wslDistro?: string } | undefined
+  gitBashProbe?: SetupGitBashProbe
   shouldUseSetupRunner: boolean
 }): Promise<PreparedFolderSetup | { warning: string } | undefined> {
   const { repo, worktree, request } = args
@@ -59,12 +63,13 @@ export async function prepareFolderWorktreeSetup(args: {
       worktreePath: worktree.path,
       settings: args.settings,
       runtimeTarget: args.runtimeTarget(),
+      gitBashProbe: args.gitBashProbe,
       shouldUseSetupRunner: args.shouldUseSetupRunner,
       identity: { worktreeId: worktree.id, displayName: worktree.displayName }
     })
   } catch (error) {
     console.error(`[hooks] setup preparation failed for ${worktree.path}:`, error)
-    const message = error instanceof Error ? error.message : String(error)
+    const message = errorMessage(error)
     return { warning: `Setup did not run for this folder workspace: ${message}` }
   }
 }

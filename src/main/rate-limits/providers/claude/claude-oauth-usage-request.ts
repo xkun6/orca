@@ -2,6 +2,7 @@ import type {
   ProviderRateLimits,
   RateLimitWindow
 } from '../../../../shared/agent-usage/rate-limits/rate-limit-types'
+import { errorMessage } from '../../../../shared/errors/error-message'
 import { ensureElectronProxyFromEnvironment } from '../../../network/proxy-settings'
 import { getMainHttpClient, type MainHttpFetchInit } from '../../../network/http-client'
 import { abortSignalWithTimeout } from '../../../lib/abort-signal-with-timeout'
@@ -13,11 +14,14 @@ import {
 import { ClaudeAdmissionHeldError, ClaudeDispatchCancelledError } from './claude-usage-holds'
 import { mapClaudeUsageWindow, type ClaudeUsageWindowInput } from './claude-usage-window'
 import { abortedClaudeRateLimitResult } from './claude-usage-result'
-import { readClaudeSettingsExtraCaCerts, readClaudeSettingsProxy } from './claude-settings-proxy'
+import {
+  readClaudeSettingsExtraCaCerts,
+  readClaudeSettingsProxy,
+  type ClaudeUsageProxySettings
+} from './claude-settings-proxy'
 import { fetchHttpsThroughProxyWithExtraCa } from './claude-extra-ca-fetch'
 import { resolveLiveReclaudeProxyUrl } from '../../../claude/reclaude/reclaude-claude-compat'
 import { isLoopbackProxyUrl } from '../../../claude/reclaude/reclaude-daemon-state'
-import type { NetworkProxySettings } from '../../../../shared/network/network-proxy'
 import {
   mapClaudeExtraUsage,
   mapClaudeSpendLimitWindow,
@@ -105,9 +109,9 @@ function oauthRequestInit(
 }
 
 export type ClaudeUsageAccount = {
-  /** The account's Claude folder, whose settings.json proxy Claude uses over the one Orca launches it with. */
+  /** The account's Claude folder, whose settings.json and agent env proxy Claude uses over the app-wide route. */
   configDir: string
-  networkProxySettings?: NetworkProxySettings
+  networkProxySettings?: ClaudeUsageProxySettings
 }
 
 const FAILED_PROXY_BACKOFF_MS = 60_000
@@ -124,7 +128,7 @@ export function clearFailedLoopbackClaudeProxyBackoff(): void {
 }
 
 function recordFailedAccountProxy(proxyUrl: string, error: unknown, now: number): void {
-  const message = error instanceof Error ? error.message : String(error)
+  const message = errorMessage(error)
   if (
     !failedAccountProxyBackoff.has(proxyUrl) &&
     failedAccountProxyBackoff.size >= MAX_FAILED_PROXY_ENTRIES
@@ -157,9 +161,11 @@ export async function requestClaudeOAuthEndpoint(
     ? await Promise.all([
         readClaudeSettingsProxy(
           account.configDir,
-          client.appliesConfiguredProxy !== false && client.fetchThroughProxy
-            ? account.networkProxySettings
-            : undefined
+          account.networkProxySettings,
+          {
+            appWideAppliesConfiguredProxy:
+              client.appliesConfiguredProxy !== false && Boolean(client.fetchThroughProxy)
+          }
         ),
         readClaudeSettingsExtraCaCerts(account.configDir)
       ])
@@ -175,11 +181,9 @@ export async function requestClaudeOAuthEndpoint(
   if (accountProxy?.httpProxyUrl) {
     abortIf()
     const useExtraCaTunnel = Boolean(extraCaCertsPath)
-    // Fail closed: a resolved settings.json proxy must never leak tokens onto the app-wide route.
+    // Fail closed: a resolved Claude proxy must never leak tokens onto the app-wide route.
     if (!useExtraCaTunnel && !client.fetchThroughProxy) {
-      throw new Error(
-        'Claude account settings.json configures a proxy that this host cannot enforce for usage checks.'
-      )
+      throw new Error('Claude configures a proxy that this host cannot enforce for usage checks.')
     }
     const isPost = options.method === 'POST'
     const resolvedProxyUrl =

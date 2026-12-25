@@ -4,6 +4,7 @@ import { BotFailureError } from '../../shared/bots/bot-failure-copy'
 import { setTimeout as delay } from 'node:timers/promises'
 import { runProcess } from '@orca/process-host'
 import type { BotToolProblem, BotTools, BotToolServer, BotToolInput } from '../../shared/bot-tools'
+import { CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS } from '../codex-cli/codex-read-only-app-server-args'
 import { runCodexAppServerSession } from '../codex/app-server/codex-app-server-session'
 import { formatAgentTypeLabel } from '../../shared/agent-status/presentation/agent-type-label'
 import {
@@ -81,7 +82,7 @@ export function codexSession<T>(
   return runCodexAppServerSession(
     {
       command: cli.command,
-      args: [...cli.prefixArgs, 'app-server'],
+      args: [...cli.prefixArgs, ...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS],
       cwd: cli.folder,
       cliPath: cli.command,
       env: cliEnv(cli),

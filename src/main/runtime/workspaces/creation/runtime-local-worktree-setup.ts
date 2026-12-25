@@ -4,6 +4,7 @@ import type {
   SetupTrustMismatch
 } from '../../../../shared/worktree/create-types'
 import type { WorkspaceHookOwner } from '../../../../shared/workspace-setup/hooks/workspace-hook-owner'
+import type { SetupGitBashProbe } from '../../../pty/shell-startup/git-bash'
 import { loadHooksAsync, runHook } from '../../../workspace-hooks/hooks'
 import {
   createSetupRunnerScript,
@@ -41,6 +42,7 @@ export async function prepareRuntimeLocalWorktreeSetup(args: {
   worktreePath: string
   settings: ReturnType<RuntimeStore['getSettings']>
   runtimeTarget: { wslDistro?: string } | undefined
+  gitBashProbe?: SetupGitBashProbe
   shouldUseSetupRunner: boolean
   warning?: string
   /** Required for folder workspaces, whose shared directory can't name the workspace. */
@@ -110,7 +112,9 @@ export async function prepareRuntimeLocalWorktreeSetup(args: {
           worktreePath,
           hooks.scripts.setup,
           args.runtimeTarget,
-          await resolveSetupRunnerShellAsync(settings),
+          await resolveSetupRunnerShellAsync(settings, process.platform, {
+            gitBashProbe: args.gitBashProbe
+          }),
           yamlHooks?.setupAgentStartupPolicy,
           args.identity
         )
