@@ -13,6 +13,7 @@ type LedgerEntry = {
   promise: Promise<unknown>
   settledAt: number | null
   timer: ReturnType<typeof setTimeout> | null
+  worktreeId?: string
 }
 
 type CodedError = Error & {
@@ -78,6 +79,7 @@ function worktreeCreateFingerprintPayload(
     clientMutationId: _mutationId,
     clientMutationReplayOnly: _replayOnly,
     creationId: _creationId,
+    manualOrder: _manualOrder,
     cliProvenanceRequest: _cliProvenance,
     callerTerminalHandle: _callerTerminalHandle,
     callerAgentSessionId: _callerAgentSessionId,
@@ -161,7 +163,11 @@ export class WorktreeCreateIdempotencyLedger {
     return this.entries.size
   }
 
-  run<T>(options: WorktreeCreateDedupeOptions, create: () => Promise<T>): Promise<T> {
+  run<T>(
+    options: WorktreeCreateDedupeOptions,
+    create: () => Promise<T>,
+    worktreeIdOf?: (result: T) => string
+  ): Promise<T> {
     const { scope, clientMutationId, payload, replayOnly = false } = options
     if (!clientMutationId) {
       return create()
@@ -214,10 +220,11 @@ export class WorktreeCreateIdempotencyLedger {
         this.entries.delete(key)
       }
     }
-    void promise.then(() => {
+    void promise.then((result) => {
       if (this.entries.get(key) !== entry) {
         return
       }
+      entry.worktreeId = worktreeIdOf?.(result)
       entry.settledAt = performance.now()
       // Move to the back so eviction removes oldest-settled entries first.
       this.entries.delete(key)
@@ -226,6 +233,16 @@ export class WorktreeCreateIdempotencyLedger {
       entry.timer.unref?.()
     }, drop)
     return promise
+  }
+
+  /** The workspace was removed, so a later retry of its create makes a new one. */
+  forgetWorktree(worktreeId: string): void {
+    for (const [key, entry] of this.entries) {
+      if (entry.worktreeId === worktreeId) {
+        clearEntryTimer(entry)
+        this.entries.delete(key)
+      }
+    }
   }
 
   dispose(): void {
