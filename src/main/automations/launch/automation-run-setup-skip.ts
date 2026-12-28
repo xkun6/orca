@@ -1,17 +1,21 @@
-import { scopeHooksToRepoKind } from '../../../shared/folder-workspaces/folder-workspace-hooks'
-import type { Automation } from '../../../shared/automations/automation-definition'
-import type { AutomationDispatchResult } from '../../../shared/automations/history/automation-run'
-import type { Repo } from '../../../shared/repository/repo-types'
+import { scopeHooksToRepoKind } from '#shared/folder-workspaces/folder-workspace-hooks'
+import type { Automation } from '#shared/automations/automation-definition'
+import type { AutomationDispatchResult } from '#shared/automations/history/automation-run'
+import type { Repo } from '#shared/repository/repo-types'
 import { checkCreatedWorktreeSetupTrust } from '../../workspace-hooks/created-worktree-setup-trust'
 import { loadHooksAsync } from '../../workspace-hooks/hooks'
-import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import type { WorkspaceLookupsPart } from '../../runtime/workspaces/catalog/workspace-lookups-part'
 
 /**
  * Report on the run when its new workspace's setup was skipped because the branch's setup differs
  * from what was approved for the automation; nobody is there to see a prompt.
  */
 export async function automationRunSetupSkip(
-  runtime: Pick<OrcaRuntimeService, 'showManagedWorktree'>,
+  runtime: {
+    parts: {
+      catalog: Pick<WorkspaceLookupsPart, 'showManagedWorktree'>
+    }
+  },
   automation: Pick<Automation, 'workspaceMode' | 'setupDecision' | 'setupTrustHash'>,
   repo: Repo,
   workspaceId: string
@@ -20,7 +24,7 @@ export async function automationRunSetupSkip(
     return {}
   }
   try {
-    const worktree = await runtime.showManagedWorktree(`id:${workspaceId}`)
+    const worktree = await runtime.parts.catalog.showManagedWorktree(`id:${workspaceId}`)
     const mismatch = checkCreatedWorktreeSetupTrust(
       repo,
       scopeHooksToRepoKind(repo, await loadHooksAsync(worktree.path)),

@@ -64,10 +64,10 @@ describe('fetchReleaseFeedTags', () => {
 
   it('reads a feed that keeps arriving after the per-request timeout', async () => {
     mainHttpFetchMock.mockImplementation(
-      feedResponse(['<feed>', ENTRY, '', '', '', '', '</feed>'], 2_700, 1_000)
+      feedResponse(['<feed>', ENTRY, ...Array(12).fill(''), '</feed>'], 2_700, 1_000)
     )
     const result = fetchReleaseFeedTags()
-    await vi.advanceTimersByTimeAsync(10_000)
+    await vi.advanceTimersByTimeAsync(20_000)
     await expect(result).resolves.toEqual(PARSED)
   })
 
@@ -90,12 +90,12 @@ describe('fetchReleaseFeedTags', () => {
     expect(mainHttpFetchMock).toHaveBeenCalledTimes(3)
   })
 
-  it('gives up at the total deadline when every attempt stalls', async () => {
+  it('stops retrying after the headers budget when every attempt stalls', async () => {
     mainHttpFetchMock.mockImplementation(feedResponse(['<feed>'], 3_000, 100, true))
     const result = fetchReleaseFeedTags()
     let settled = false
     void result.then(() => (settled = true))
-    await vi.advanceTimersByTimeAsync(14_900)
+    await vi.advanceTimersByTimeAsync(16_400)
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(200)
     await expect(result).resolves.toBeNull()
