@@ -1,15 +1,14 @@
-import {
-  hasReachedAppVersion,
-  isValidAppVersion
-} from '../../../shared/app-lifecycle/identity/app-version'
+import { hasReachedAppVersion, isValidAppVersion } from '#shared/app-lifecycle/identity/app-version'
 import { runProcess } from '@orca/process-host'
+import type { ProcessSpec } from '@orca/process-host/process-spec'
 import path from 'node:path'
 import {
   ensureReclaudeDaemonRunning,
   isReclaudeClaudeBinary
 } from '../reclaude/reclaude-claude-compat'
 import { BACKGROUND_PROBE_NO_INSTALL_ENV } from '../../lib/background-probe-no-install-env'
-import { boundWindowsPathEnv } from '../../../shared/shell/launch/windows-path-budget'
+import { boundWindowsPathEnv } from '#shared/shell/launch/windows-path-budget'
+import { windowsDiscovery } from '../../worker-thread-child-process/windows-discovery'
 
 // Unknown hook events make older CLIs reject all settings, including user hooks.
 // Floors come from packed enums in __fixtures__/claude-hook-event-enums.json.
@@ -170,7 +169,7 @@ export async function probeClaudeCliVersion(
         return null
       }
     }
-    const result = await runProcess({
+    const spec: ProcessSpec = {
       program: executablePath,
       args: [...(launch?.prefixArgs ?? []), '--version'],
       terminationBarrier: true,
@@ -179,7 +178,11 @@ export async function probeClaudeCliVersion(
       ...(launch?.cwd ? { cwd: launch.cwd } : {}),
       timeoutMs: remainingTimeoutMs,
       maxOutputBytes: 4_096
-    })
+    }
+    // On Windows a virus scan of claude.exe can block process creation for seconds, so main never does it.
+    const result = await (windowsDiscovery
+      ? windowsDiscovery.runVersion(spec, { limitFromStart: true })
+      : runProcess(spec))
     return result.code === 0
       ? parseClaudeCliVersionOutput(`${result.stdout}\n${result.stderr}`)
       : null

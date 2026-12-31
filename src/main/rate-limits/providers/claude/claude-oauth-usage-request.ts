@@ -1,10 +1,11 @@
+import { getRateLimitHttpClient } from '../../rate-limit-http-client'
 import type {
   ProviderRateLimits,
   RateLimitWindow
-} from '../../../../shared/agent-usage/rate-limits/rate-limit-types'
-import { errorMessage } from '../../../../shared/errors/error-message'
+} from '#shared/agent-usage/rate-limits/rate-limit-types'
+import { errorMessage } from '#shared/errors/error-message'
 import { ensureElectronProxyFromEnvironment } from '../../../network/proxy-settings'
-import { getMainHttpClient, type MainHttpFetchInit } from '../../../network/http-client'
+import type { MainHttpFetchInit } from '../../../network/http-client'
 import { abortSignalWithTimeout } from '../../../lib/abort-signal-with-timeout'
 import {
   ClaudeUsageRequestError,
@@ -145,7 +146,7 @@ async function requestClaudeOAuthUsage(
   signal: AbortSignal | undefined,
   account: ClaudeUsageAccount | undefined
 ): Promise<Response> {
-  const client = getMainHttpClient()
+  const client = getRateLimitHttpClient()
   // Headless client.fetch does not apply app networkProxySettings, so compare only against process.env there.
   const [accountProxy, extraCaCertsPath] = account
     ? await Promise.all([
