@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createInheritedOrcaIdentityFirstGuardPlugin } from './config/build-plugins/inherited-orca-identity-banner'
 import { createMainCjsEntryShimPlugin } from './config/build-plugins/main-cjs-entry-shim'
+import { createMainCjsStaticExportsPlugin } from './config/build-plugins/main-cjs-static-exports'
 import { createMainChunkBudgetGuardPlugin } from './config/build-plugins/main-chunk-budget-guard'
 import { createMainChunkGrouping } from './config/build-plugins/main-chunk-groups'
 import { createMainEntryPostBanner } from './config/build-plugins/main-entry-post-banner'
@@ -19,6 +20,7 @@ import { createMainLocaleSubsetPlugin } from './config/build-plugins/main-locale
 import { createMainEnglishSourceGuardPlugin } from './config/build-plugins/main-english-source-guard'
 import { createSucraseUnusedTransformersPlugin } from './config/build-plugins/sucrase-unused-transformers'
 import { createKatexWoff2OnlyPlugin } from './config/build-plugins/katex-woff2-only'
+import { createRendererChunkGrouping } from './config/build-plugins/renderer-chunk-groups'
 import { createRendererCssSupportedFallbacksPlugin } from './config/build-plugins/renderer-css-supported-fallbacks'
 import { createMinifyLocaleJsonPlugin } from './config/build-plugins/minify-locale-json'
 import { createPdfjsViewerAssetsPlugin } from './config/build-plugins/pdfjs-viewer-assets'
@@ -182,6 +184,7 @@ function createStartupDiagnosticsBanner(chunkName: string): string {
 // Dev-only unminified main bundle exposes function names in V8 profiles; releases and pnpm build never read this flag.
 const MAIN_MINIFY: 'oxc' | false = process.env.ORCA_UNMINIFIED_MAIN === '1' ? false : 'oxc'
 const mainChunkGrouping = createMainChunkGrouping()
+const rendererChunkGrouping = createRendererChunkGrouping()
 
 export const electronViteConfig: UserConfig = {
   main: {
@@ -223,6 +226,7 @@ export const electronViteConfig: UserConfig = {
           createPlainNodeEntryGuardPlugin(),
           createInheritedOrcaIdentityFirstGuardPlugin(),
           createMainCjsEntryShimPlugin(),
+          createMainCjsStaticExportsPlugin(),
           createProcessHostDevRebuildPlugin(),
           createDarkBuildMarkerPlugin(),
           createSandboxedScriptBundlesPlugin(),
@@ -276,6 +280,7 @@ export const electronViteConfig: UserConfig = {
     },
     plugins: [
       react(reactPluginOptions()),
+      rendererChunkGrouping.plugin,
       tailwindcss(),
       createRendererCssSupportedFallbacksPlugin(),
       createKatexWoff2OnlyPlugin(),
@@ -309,7 +314,10 @@ export const electronViteConfig: UserConfig = {
         // Shared chunks must not import HTML entries that mount another React root.
         preserveEntrySignatures: 'strict',
         onwarn: ignoreIneffectiveDynamicImport,
-        output: { charset: 'ascii' },
+        output: {
+          charset: 'ascii',
+          codeSplitting: { groups: rendererChunkGrouping.groups }
+        },
         input: {
           index: resolve('src/renderer/index.html'),
           'pet-window': resolve('src/renderer/pet-window.html'),
